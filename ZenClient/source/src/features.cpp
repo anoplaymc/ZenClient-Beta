@@ -1072,6 +1072,7 @@ void Watch(int frame) {
 #include "modes.hpp"
 #include "features_pvp.inl"
 #include "items.hpp"
+#include "features_timer.inl"
 #include "features_items.inl"
 #include "features_world.inl"
 #include "features_guide.inl"
@@ -1297,6 +1298,7 @@ void MainTick() {
 
     UpdateCursor();
     UpdateEsp(dt);
+    ti::Tick();
     wr::Tick(dt);
     gd::Tick();
     nv::Tick();
@@ -1566,6 +1568,7 @@ void ActionGiveItem(int i) { PostMain([i] { items::Give(i); }); }
 void ActionGuide(int act, int i, const std::string& name) { PostMain([=] { gd::Do(act, i, name); }); }
 void ActionRoute(const guide::Route& r, bool keep) { PostMain([=] { gd::walk.Set(r, keep); gd::thingT = 0; }); }
 void ActionNav(int act, const std::string& file, const std::string& name) { PostMain([=] { nv::Do(act, file, name); }); }
+void ActionTimer(int act, int exit, int diff) { PostMain([=] { ti::Do(act, exit, diff); }); }
 void ActionKit(const guide::Kit& k) { PostMain([k] { gd::kit = k; }); }
 
 
@@ -1683,6 +1686,7 @@ bool FeaturesInit() {
     Hook(il2::Fn(k_PlayerStatus, "NormalDeath", 0), reinterpret_cast<void*>(&pvp::hk_NormalDeath), &pvp::o_NormalDeath);
     pvp::Init();
     items::Init();
+    ti::Init();
     LOG("features init done (drivers ok=%d)", any ? 1 : 0);
     return any;
 }

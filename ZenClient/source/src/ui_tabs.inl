@@ -917,6 +917,7 @@ void RunBind(int act, int vk) {
     if (act == BA_MomentSave || act == BA_MomentLoad) { ActionGuide(act == BA_MomentSave ? GA_MomentSave : GA_MomentLoad, g_cfg.momentSlot); return; }
     if (act == BA_HideWay || act == BA_GhostStart) { ActionNav(act == BA_HideWay ? NA_Hide : NA_GhostNear); return; }
     if (act == BA_Widgets) { HudToggle(); return; }
+    if (act == BA_Timer) { bool& on = g_cfg.wid[WG_Timer].on; on = !on; ConfigMarkDirty(); if (g_cfg.bindToast) Toast(std::string(bi.name) + (on ? ": включено" : ": выключено"), on ? TK_Success : TK_Info, TC_Game); return; }
     if (act >= BA_Slot1 && act < BA_Slot1 + kSlots) {
         int item = guide::ItemOfKey(g_cfg.slotItem[act - BA_Slot1]);
         if (item >= 0) ActionGiveItem(item); else Toast(std::string(bi.name) + ": выберите его во вкладке «Тренировка»", TK_Info, TC_Game);

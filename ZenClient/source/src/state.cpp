@@ -77,6 +77,7 @@ const BindInfo kBinds[BA_Count] = {
     {"bind_ghost", "Призрак", nullptr, &Config::ghostOn},
     {"bind_ghost_start", "Призрак отсюда", "Продолжает с ближайшего к вам места записи", nullptr},
     {"bind_widgets", "Виджеты", "Прячет и возвращает все виджеты «Студии HUD»", nullptr},
+    {"bind_timer", "Таймер забега", "Включает и выключает таймер ZenClient", nullptr},
     {"bind_slot1", "Быстрый предмет 1", nullptr, nullptr}, {"bind_slot2", "Быстрый предмет 2", nullptr, nullptr}, {"bind_slot3", "Быстрый предмет 3", nullptr, nullptr},
     {"bind_slot4", "Быстрый предмет 4", nullptr, nullptr}, {"bind_slot5", "Быстрый предмет 5", nullptr, nullptr}, {"bind_slot6", "Быстрый предмет 6", nullptr, nullptr},
 };
@@ -413,10 +414,12 @@ Entry g_entries[] = {
     {"ghost_trail", 'b', &g_cfg.ghostTrail}, {"ghost_sec", 'f', &g_cfg.ghostSec, 1.f, 15.f}, {"ghost_label", 'b', &g_cfg.ghostLabel}, {"ghost_accent", 'b', &g_cfg.ghostAccent}, COL3("ghost_col", g_cfg.ghostCol), {"ghost_alpha", 'f', &g_cfg.ghostAlpha, 0.15f, 1.f},
     // warning at the edges, widgets, places
     {"dang_on", 'b', &g_cfg.dangOn}, {"dang_style", 'i', &g_cfg.dangStyle, 0, 2}, {"dang_dist", 'f', &g_cfg.dangDist, 4.f, 40.f}, {"dang_power", 'f', &g_cfg.dangPower, 0.1f, 1.f}, {"dang_pulse", 'b', &g_cfg.dangPulse}, {"dang_state", 'b', &g_cfg.dangState}, COL3("dang_col", g_cfg.dangCol),
-#define WIDGET(p, i) {p "_on", 'b', &g_cfg.wid[i].on}, {p "_accent", 'b', &g_cfg.wid[i].accent}, {p "_back", 'b', &g_cfg.wid[i].back}, {p "_look", 'i', &g_cfg.wid[i].look, 0, 2}, \
+#define WIDGET(p, i, looks) {p "_on", 'b', &g_cfg.wid[i].on}, {p "_accent", 'b', &g_cfg.wid[i].accent}, {p "_back", 'b', &g_cfg.wid[i].back}, {p "_look", 'i', &g_cfg.wid[i].look, 0, looks - 1}, \
     {p "_x", 'f', &g_cfg.wid[i].x, -1.f, 1.f}, {p "_y", 'f', &g_cfg.wid[i].y, -1.f, 1.f}, {p "_scale", 'f', &g_cfg.wid[i].scale, 0.6f, 2.f}, {p "_alpha", 'f', &g_cfg.wid[i].alpha, 0.1f, 1.f}, COL3(p "_col", g_cfg.wid[i].col)
-    WIDGET("w_compass", WG_Compass), WIDGET("w_map", WG_Map), WIDGET("w_foes", WG_Foes), WIDGET("w_escape", WG_Escape), WIDGET("w_turn", WG_Turn), WIDGET("w_use", WG_Use), WIDGET("w_ghost", WG_Ghost),
+    WIDGET("w_compass", WG_Compass, 3), WIDGET("w_map", WG_Map, 3), WIDGET("w_foes", WG_Foes, 3), WIDGET("w_escape", WG_Escape, 3), WIDGET("w_turn", WG_Turn, 3), WIDGET("w_use", WG_Use, 3), WIDGET("w_ghost", WG_Ghost, 3), WIDGET("w_timer", WG_Timer, 5),
 #undef WIDGET
+    {"wd_theme", 'b', &g_cfg.wdTheme}, {"wd_alarm", 'b', &g_cfg.wdAlarm}, {"wd_tint", 'f', &g_cfg.wdTint, 0.f, 0.6f}, {"wd_edge", 'f', &g_cfg.wdEdge, 0.f, 1.f}, {"wd_round", 'f', &g_cfg.wdRound, 0.f, 2.f},
+    {"tm_digits", 'i', &g_cfg.tmDigits, 0, 3}, {"tm_splits", 'i', &g_cfg.tmSplits, 0, 6}, {"tm_label", 'b', &g_cfg.tmLabel}, {"tm_best", 'b', &g_cfg.tmBest}, {"tm_bar", 'b', &g_cfg.tmBar}, {"tm_grad", 'b', &g_cfg.tmGrad}, {"tm_hide_game", 'b', &g_cfg.tmHideGame}, {"tm_glow", 'f', &g_cfg.tmGlow, 0.f, 1.f},
     {"cmp_w", 'f', &g_cfg.cmpW, 240.f, 1100.f}, {"cmp_view", 'f', &g_cfg.cmpView, 90.f, 360.f}, {"cmp_foes", 'b', &g_cfg.cmpFoes}, {"cmp_items", 'b', &g_cfg.cmpItems}, {"cmp_marks", 'b', &g_cfg.cmpMarks}, {"cmp_hide", 'b', &g_cfg.cmpHide}, {"cmp_goal", 'b', &g_cfg.cmpGoal},
     {"map_size", 'f', &g_cfg.mapSize, 120.f, 420.f}, {"map_range", 'f', &g_cfg.mapRange, 8.f, 50.f}, {"map_turn", 'b', &g_cfg.mapTurn}, {"map_items", 'b', &g_cfg.mapItems}, {"map_foes", 'b', &g_cfg.mapFoes},
     {"foes_most", 'i', &g_cfg.foesMost, 1, 6}, {"esc_rows", 'i', &g_cfg.escRows, 0, 8}, {"hud_snap", 'b', &g_cfg.hudSnap},
@@ -451,7 +454,7 @@ Entry g_entries[] = {
     BIND("freeze", BA_Freeze), BIND("fly", BA_Fly), BIND("noclip", BA_Noclip), BIND("speed", BA_Speed), BIND("fov", BA_Fov), BIND("time", BA_Time),
     BIND("full_bright", BA_FullBright), BIND("hitboxes", BA_Hitboxes), BIND("radar", BA_Radar), BIND("hud", BA_Hud), BIND("clean", BA_Clean), BIND("rewind", BA_Rewind), BIND("mark", BA_Mark), BIND("return", BA_Return),
     BIND("step_next", BA_StepNext), BIND("step_back", BA_StepBack), BIND("guide", BA_Guide), BIND("moment_save", BA_MomentSave), BIND("moment_load", BA_MomentLoad), BIND("crosshair", BA_Crosshair),
-    BIND("navi", BA_Navi), BIND("hide_way", BA_HideWay), BIND("helper", BA_Helper), BIND("foe_ways", BA_FoeWays), BIND("ghost", BA_Ghost), BIND("ghost_start", BA_GhostStart), BIND("widgets", BA_Widgets),
+    BIND("navi", BA_Navi), BIND("hide_way", BA_HideWay), BIND("helper", BA_Helper), BIND("foe_ways", BA_FoeWays), BIND("ghost", BA_Ghost), BIND("ghost_start", BA_GhostStart), BIND("widgets", BA_Widgets), BIND("timer", BA_Timer),
     BIND("slot1", BA_Slot1), BIND("slot2", BA_Slot2), BIND("slot3", BA_Slot3), BIND("slot4", BA_Slot4), BIND("slot5", BA_Slot5), BIND("slot6", BA_Slot6),
 #undef BIND
     {"bind_confirm", 'b', &g_cfg.bindConfirm},
@@ -892,13 +895,15 @@ static std::string SettingLabel(const std::string& key) {
     static const std::pair<const char*, const char*> prefix[] = {{"cui_", "Интерфейс"}, {"accent_", "Акцент"}, {"menu_", "Меню"}, {"wm_", "Водяной знак"},
         {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
         {"moment_", "Моменты"}, {"caught_", "Тренировка"}, {"kit_", "Старт забега"}, {"slot", "Быстрые предметы"}, {"cross_", "Прицел"}, {"keys_", "Клавиши на экране"}, {"speed_", "Скорость на экране"},
-        {"nav_", "Навигатор"}, {"foe_", "Планы врагов"}, {"foes_", "Карточки врагов"}, {"hide_", "Укрытия"}, {"esc_", "Побег"}, {"ghost_", "Призрак"}, {"dang_", "Тревога по краям"}, {"cmp_", "Компас"}, {"map_", "Мини-карта"}};
+        {"nav_", "Навигатор"}, {"foe_", "Планы врагов"}, {"foes_", "Карточки врагов"}, {"hide_", "Укрытия"}, {"esc_", "Побег"}, {"ghost_", "Призрак"}, {"dang_", "Тревога по краям"}, {"cmp_", "Компас"}, {"map_", "Мини-карта"}, {"wd_", "Виджеты"}, {"tm_", "Таймер забега"}};
     // widgets: "w_<which>_<what>", places of the older blocks: "pl_<which>_x"
     static const std::pair<const char*, const char*> blocks[] = {{"w_compass_", "Компас"}, {"w_map_", "Мини-карта"}, {"w_foes_", "Карточки врагов"}, {"w_escape_", "Панель побега"}, {"w_turn_", "Подсказка пути"}, {"w_use_", "Предмет в руках"},
-        {"w_ghost_", "Отрыв от призрака"}, {"pl_hud_", "Инфопанель"}, {"pl_radar_", "Радар"}, {"pl_route_", "Маршрут"}, {"pl_keys_", "Клавиши на экране"}, {"pl_speed_", "Скорость на экране"}};
+        {"w_ghost_", "Отрыв от призрака"}, {"w_timer_", "Таймер забега"}, {"pl_hud_", "Инфопанель"}, {"pl_radar_", "Радар"}, {"pl_route_", "Маршрут"}, {"pl_keys_", "Клавиши на экране"}, {"pl_speed_", "Скорость на экране"}};
     static const std::map<std::string, const char*> parts = {{"on", "включено"}, {"accent", "цветом акцента"}, {"back", "подложка"}, {"look", "вид"}, {"x", "место по горизонтали"}, {"y", "место по вертикали"}, {"scale", "размер"}, {"alpha", "непрозрачность"}, {"col", "цвет"}};
     for (auto& b : blocks) if (key.rfind(b.first, 0) == 0) if (auto it = parts.find(key.substr(strlen(b.first))); it != parts.end()) return std::string(b.second) + ": " + it->second;
     static const std::map<std::string, const char*> names = {
+        {"wd_theme", "в цвет темы"}, {"wd_alarm", "погоня красным"}, {"wd_tint", "оттенок подложки"}, {"wd_edge", "рамка"}, {"wd_round", "скругление"},
+        {"tm_digits", "знаков после секунд"}, {"tm_splits", "последние дела"}, {"tm_label", "подпись"}, {"tm_best", "рекорд"}, {"tm_bar", "полоса до рекорда"}, {"tm_grad", "перелив цифр"}, {"tm_hide_game", "прятать таймер игры"}, {"tm_glow", "свечение цифр"},
         {"menu_w", "ширина"}, {"menu_h", "высота"}, {"menu_side", "ширина боковой панели"}, {"menu_radius", "скругление"}, {"menu_dim", "затемнение игры"},
         {"menu_bg", "цвет фона"}, {"menu_anim", "анимация открытия"}, {"menu_status", "статус игры"}, {"menu_desc", "описания"}, {"menu_icons", "значки вкладок"},
         {"menu_glow", "линия сверху"}, {"menu_style", "вид"}, {"menu_rows", "ряды вкладок"}, {"menu_tab_h", "высота вкладок"}, {"menu_tab_look", "вид вкладок"}, {"menu_group_caps", "названия групп"},

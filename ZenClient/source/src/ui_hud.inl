@@ -1,7 +1,7 @@
 // ZenClient - the HUD studio: widgets over the game, the warning at the edges and the editor that moves everything with the mouse.
 // Included from ui.cpp inside its anonymous namespace, after ui_nav.inl.
 
-const struct { const char* name; const char* desc; const char* looks[3]; } kWidgets[WG_Count] = {
+const struct { const char* name; const char* desc; const char* looks[5]; } kWidgets[WG_Count] = {
     {"Компас", "Стороны света, враги, цель и метки по направлению взгляда", {"Лента", "Линия", "Крупный"}},
     {"Мини-карта", "План этажа вокруг вас: стены, путь, враги", {"Круг", "Квадрат", "Без фона"}},
     {"Карточки врагов", "Кто рядом, что делает и на каком этаже", {"Карточки", "Строки", "Полоски"}},
@@ -9,6 +9,7 @@ const struct { const char* name; const char* desc; const char* looks[3]; } kWidg
     {"Подсказка пути", "«Налево через 4 м» — куда свернуть до цели", {"Плашка", "Крупно", "Строка"}},
     {"Предмет в руках", "Что вы держите и где это пригодится", {"Плашка", "Крупно", "Строка"}},
     {"Отрыв от призрака", "На сколько метров вы впереди или позади", {"Число", "Шкала", "Строка"}},
+    {"Таймер забега", "Время игры, рекорд и последние дела", {"Табло", "Неон", "Плашки", "Кольцо", "Капсула"}},
 };
 const char* const kPlaces[PL_Count] = {"Инфопанель", "Радар", "Маршрут", "Клавиши", "Скорость"};
 int g_hudSub = 0, g_hudSel = 0;
@@ -16,14 +17,29 @@ bool g_hudHidden = false;                    // the key that hides all the widge
 
 void HudToggle() { g_hudHidden = !g_hudHidden; if (g_cfg.bindToast) Toast(g_hudHidden ? "Виджеты спрятаны" : "Виджеты снова на экране", TK_Info, TC_Game); }
 
+void WidTimer(ImDrawList* dl, ImVec2 disp, bool sample);
+void TimerRows();
+void RecordsPage();
+
 ImU32 WidCol(const Widget& w) { return w.accent ? Accent() : Col3(w.col); }
+// The colours of the widgets. "In the colour of the theme" they are shades of one colour, otherwise every meaning has its own.
+const ImU32 kAlarm = IM_COL32(255, 78, 92, 255);
+ImU32 WidDim(const Widget& w) { return g_cfg.wdTheme ? LerpCol(C_DIM, LerpCol(WidCol(w), IM_COL32_WHITE, 0.30f), 0.55f) : C_DIM; }
+ImU32 WidState(const Widget& w, int s) {
+    if (!g_cfg.wdTheme) return StateCol(s);
+    if (s == nav::FS_Chase && g_cfg.wdAlarm) return kAlarm;
+    const ImU32 c = WidCol(w); return s == nav::FS_Chase || s == nav::FS_Search || s == nav::FS_Sound ? LerpCol(c, IM_COL32_WHITE, 0.45f) : c;      // the more awake, the brighter
+}
+ImU32 WidDist(const Widget& w, float d) { return !g_cfg.wdTheme ? DangerCol(d) : d >= 0 && d < 4 ? LerpCol(WidCol(w), IM_COL32_WHITE, 0.55f) : WidCol(w); }
+ImU32 WidItem(const Widget& w, int cat) { return g_cfg.wdTheme ? LerpCol(WidCol(w), IM_COL32_WHITE, 0.45f) : ItemColor(cat); }
+ImU32 GapCol(const Widget& w, bool good) { return !g_cfg.wdTheme ? (good ? RGBA(112, 224, 150) : RGBA(255, 120, 110)) : good ? WidCol(w) : LerpCol(WidCol(w), IM_COL32_WHITE, 0.70f); }
 // Where a widget goes: its own place or a corner under what is already there.
 ImVec2 WidPlace(int id, ImVec2 size, ImVec2 disp) {
     const Widget& w = g_cfg.wid[id];
     ImVec2 a;
     if (w.x >= 0 && w.y >= 0) a = FreeAt(w.x, w.y, size, disp);
     else {
-        static const int edge[WG_Count] = {0, 5, 2, 1, 4, 4, 0};
+        static const int edge[WG_Count] = {0, 5, 2, 1, 4, 4, 0, 0};
         const int e = edge[id]; const float y = TakeEdge(e, size.y, disp.y, id == WG_Turn && g_edge[4] <= 0 ? 70 * S : 0.f);
         a = ImVec2(e == 1 ? 12 * S : e == 2 || e == 5 ? disp.x - 12 * S - size.x : (disp.x - size.x) * 0.5f, y);
     }
@@ -32,8 +48,9 @@ ImVec2 WidPlace(int id, ImVec2 size, ImVec2 disp) {
 }
 void WidBack(ImDrawList* dl, ImVec2 a, ImVec2 b, const Widget& w, float r) {
     if (!w.back) return;
-    const bool glass = OverGlass(dl, g_cfg.blurHud);
-    Shadow(dl, a, b, r, 9 * S, 0.4f * w.alpha); Panel(dl, a, b, Col3(g_cfg.wmBgCol, w.alpha), r, glass); dl->AddRect(a, b, A(RGBA(255, 255, 255, 0.07f)), r);
+    const Config& c = g_cfg; const bool glass = OverGlass(dl, c.blurHud); const ImU32 col = WidCol(w); r = std::min(r * c.wdRound, std::min(b.x - a.x, b.y - a.y) * 0.5f);
+    Shadow(dl, a, b, r, 9 * S, 0.4f * w.alpha); Panel(dl, a, b, c.wdTheme ? LerpCol(Col3(c.wmBgCol, w.alpha), WithAlpha(col, w.alpha), c.wdTint) : Col3(c.wmBgCol, w.alpha), r, glass);
+    dl->AddRect(a, b, A(c.wdTheme ? WithAlpha(col, c.wdEdge) : RGBA(255, 255, 255, 0.07f)), r, 0, (c.wdTheme ? 1.3f : 1.f) * S);
 }
 void WText(ImDrawList* dl, ImFont* f, float fs, ImVec2 p, ImU32 col, const std::string& t, bool shade) {
     if (shade) dl->AddText(f, fs, ImVec2(p.x + 1, p.y + 1), A(RGBA(0, 0, 0, 0.85f)), t.c_str());
@@ -52,7 +69,7 @@ void WidCompass(ImDrawList* dl, ImVec2 disp) {
     const Config& c = g_cfg; const Widget& w = c.wid[WG_Compass]; const float k = w.scale, big = w.look == 2 ? 1.35f : 1.f;
     const ImVec2 size(std::min(c.cmpW * S * k, disp.x * 0.94f), (w.look == 1 ? 34 : 40 * big) * S * k), a = WidPlace(WG_Compass, size, disp), b(a.x + size.x, a.y + size.y);
     const float mid = (a.x + b.x) * 0.5f, half = c.cmpView * IM_PI / 360.f, yaw = g_nv.yaw, base = a.y + size.y * 0.40f; const ImU32 col = WidCol(w);
-    if (w.look != 1) WidBack(dl, a, b, w, 10 * S * k); else dl->AddLine(ImVec2(a.x, b.y - 3 * S), ImVec2(b.x, b.y - 3 * S), A(RGBA(255, 255, 255, 0.35f * w.alpha)), 1.5f * S);
+    if (w.look != 1) WidBack(dl, a, b, w, 10 * S * k); else dl->AddLine(ImVec2(a.x, b.y - 3 * S), ImVec2(b.x, b.y - 3 * S), A(c.wdTheme ? WithAlpha(col, 0.7f * w.alpha) : RGBA(255, 255, 255, 0.35f * w.alpha)), 1.5f * S);
     auto at = [&](float ang, float& x, float& f) { float d = Turned(ang - yaw); if (std::fabs(d) > half) return false; x = mid + d / half * size.x * 0.5f; f = std::clamp((half - std::fabs(d)) / (half * 0.22f), 0.f, 1.f); return true; };
     dl->PushClipRect(a, b, true);
     static const char* const names[8] = {"С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"};
@@ -61,15 +78,15 @@ void WidCompass(ImDrawList* dl, ImVec2 disp) {
         if (!at(i * IM_PI / 12, x, f)) continue;
         if (i % 3 == 0) {
             const bool main = i % 6 == 0; ImFont* fn = main ? F_Semi : F_Small; const float fs = fn->FontSize * k * big * (main ? 1.f : 0.9f); ImVec2 ts = WSize(fn, fs, names[i / 3]);
-            WText(dl, fn, fs, ImVec2(x - ts.x * 0.5f, base - ts.y * 0.5f), WithAlpha(i == 0 ? col : main ? C_TEXT : C_DIM, f), names[i / 3], !w.back || w.look == 1);
-        } else dl->AddLine(ImVec2(x, base - 4 * S * k), ImVec2(x, base + 4 * S * k), A(RGBA(255, 255, 255, 0.30f * f)), 1.3f * S);
+            WText(dl, fn, fs, ImVec2(x - ts.x * 0.5f, base - ts.y * 0.5f), WithAlpha(i == 0 ? col : main ? (c.wdTheme ? LerpCol(col, IM_COL32_WHITE, 0.62f) : C_TEXT) : WidDim(w), f), names[i / 3], !w.back || w.look == 1);
+        } else dl->AddLine(ImVec2(x, base - 4 * S * k), ImVec2(x, base + 4 * S * k), A(c.wdTheme ? WithAlpha(col, 0.55f * f) : RGBA(255, 255, 255, 0.30f * f)), 1.3f * S);
     }
     const float y = b.y - 9 * S * k;
     auto ang = [&](P3 p) { return std::atan2(p.x - g_nv.me.x, p.z - g_nv.me.z); };
-    if (c.cmpHide) for (auto& p : g_nv.hides) if (world::Dist(p, g_nv.me) < c.hideFar * 2 && at(ang(p), x, f)) dl->AddRectFilled(ImVec2(x - 2.5f * S * k, y - 2.5f * S * k), ImVec2(x + 2.5f * S * k, y + 2.5f * S * k), A(Col3(c.hideCol, f)), 1 * S);
-    if (c.cmpItems) for (auto& t : g_nv.things) if (t.dist < 40 && at(ang(t.p), x, f)) dl->AddRectFilled(ImVec2(x - 2 * S * k, y - 2 * S * k), ImVec2(x + 2 * S * k, y + 2 * S * k), A(WithAlpha(ItemColor(t.cat), f * std::clamp(1.2f - t.dist / 40, 0.25f, 1.f))), 1 * S);
+    if (c.cmpHide) for (auto& p : g_nv.hides) if (world::Dist(p, g_nv.me) < c.hideFar * 2 && at(ang(p), x, f)) dl->AddRectFilled(ImVec2(x - 2.5f * S * k, y - 2.5f * S * k), ImVec2(x + 2.5f * S * k, y + 2.5f * S * k), A(c.wdTheme ? WithAlpha(col, 0.75f * f) : Col3(c.hideCol, f)), 1 * S);
+    if (c.cmpItems) for (auto& t : g_nv.things) if (t.dist < 40 && at(ang(t.p), x, f)) dl->AddRectFilled(ImVec2(x - 2 * S * k, y - 2 * S * k), ImVec2(x + 2 * S * k, y + 2 * S * k), A(WithAlpha(WidItem(w, t.cat), f * std::clamp(1.2f - t.dist / 40, 0.25f, 1.f))), 1 * S);
     if (c.cmpMarks) for (auto& m : g_nv.marks) if (at(ang(m.p), x, f)) { dl->AddTriangleFilled(ImVec2(x, y + 4 * S * k), ImVec2(x - 4 * S * k, y - 4 * S * k), ImVec2(x + 4 * S * k, y - 4 * S * k), A(WithAlpha(C_TEXT, f * 0.8f))); }
-    if (c.cmpFoes) for (auto& e : g_nv.foes) if (at(ang(e.p), x, f)) { const float r = std::clamp(6.5f - e.dist * 0.12f, 3.f, 6.5f) * S * k; ImU32 fc = e.state == nav::FS_Chase ? StateCol(e.state) : DangerCol(e.dist); if (e.dist < 9) dl->AddCircleFilled(ImVec2(x, y), r * (1.6f + 0.3f * std::sin(g_time * 8)), A(WithAlpha(fc, 0.25f * f)), 20); dl->AddCircleFilled(ImVec2(x, y), r, A(WithAlpha(fc, f)), 18); }
+    if (c.cmpFoes) for (auto& e : g_nv.foes) if (at(ang(e.p), x, f)) { const float r = std::clamp(6.5f - e.dist * 0.12f, 3.f, 6.5f) * S * k; ImU32 fc = e.state == nav::FS_Chase ? WidState(w, e.state) : WidDist(w, e.dist); if (e.dist < 9) dl->AddCircleFilled(ImVec2(x, y), r * (1.6f + 0.3f * std::sin(g_time * 8)), A(WithAlpha(fc, 0.25f * f)), 20); dl->AddCircleFilled(ImVec2(x, y), r, A(WithAlpha(fc, f)), 18); }
     if (c.cmpGoal && g_nv.from) {
         guide::Target t; { std::lock_guard<std::mutex> lk(guide::g_guide.m); t = guide::g_guide.target; }
         const float ga = !g_nv.path.empty() ? ang(g_nv.path.back()) : yaw + std::atan2(t.rx, t.rz);
@@ -98,14 +115,14 @@ void MakeStrips() {
 void WidMap(ImDrawList* dl, ImVec2 disp) {
     const Config& c = g_cfg; const Widget& w = c.wid[WG_Map]; const float k = w.scale, R = c.mapSize * S * k * 0.5f, range = c.mapRange, px = R / range;
     const ImVec2 a = WidPlace(WG_Map, ImVec2(R * 2, R * 2), disp), o(a.x + R, a.y + R), b(a.x + R * 2, a.y + R * 2); const bool round = w.look != 1; const ImU32 col = WidCol(w);
-    if (w.look == 0) { if (w.back) { if (OverGlass(dl, c.blurHud)) BlurRect(dl, a, b, R, g_alpha); dl->AddCircleFilled(o, R, A(Col3(c.wmBgCol, w.alpha * (g_overGlass ? c.blurTint : 1.f))), 64); } }
+    if (w.look == 0) { if (w.back) { if (OverGlass(dl, c.blurHud)) BlurRect(dl, a, b, R, g_alpha); const float ba = w.alpha * (g_overGlass ? c.blurTint : 1.f); dl->AddCircleFilled(o, R, A(c.wdTheme ? LerpCol(Col3(c.wmBgCol, ba), WithAlpha(col, ba), c.wdTint) : Col3(c.wmBgCol, ba)), 64); } }
     else if (w.look == 1) WidBack(dl, a, b, w, 10 * S * k);
     const float cs = c.mapTurn ? std::cos(g_nv.yaw) : 1.f, sn = c.mapTurn ? std::sin(g_nv.yaw) : 0.f; const P3 me = g_nv.me;
     auto at = [&](float x, float z) { x -= me.x; z -= me.z; return ImVec2(o.x + (x * cs - z * sn) * px, o.y - (x * sn + z * cs) * px); };
     dl->PushClipRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), true);
     MakeStrips();
     const ImDrawListFlags fl = dl->Flags; dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;                     // no thin gaps between the pieces, and half the vertices
-    const float rr = round ? range * 0.985f : range * 1.42f; const ImU32 ground = LerpCol(RGBA(150, 160, 178), col, 0.35f);
+    const float rr = round ? range * 0.985f : range * 1.42f; const ImU32 ground = c.wdTheme ? LerpCol(col, RGBA(20, 24, 32), 0.15f) : LerpCol(RGBA(150, 160, 178), col, 0.35f), way = c.wdTheme ? LerpCol(col, IM_COL32_WHITE, 0.55f) : NavCol();
     for (auto& s : g_strips) {
         const float dy = s.y - me.y, dz = s.z + nav::kStep * 0.5f - me.z; if (std::fabs(dy) > 2.4f || std::fabs(dz) > rr) continue;
         const float reach = std::sqrt(rr * rr - dz * dz), x0 = std::max(s.x0, me.x - reach), x1 = std::min(s.x1, me.x + reach); if (x0 >= x1) continue;
@@ -114,13 +131,13 @@ void WidMap(ImDrawList* dl, ImVec2 disp) {
     dl->Flags = fl;
     auto in = [&](P3 p, ImVec2& q, bool rim) { ImVec2 d(p.x - me.x, p.z - me.z); float len = std::hypot(d.x, d.y), most = range * 0.93f; if (round ? len > most : std::max(std::fabs(d.x * cs - d.y * sn), std::fabs(d.x * sn + d.y * cs)) > most) { if (!rim) return false; float m = most / std::max(len, 0.01f); d.x *= m; d.y *= m; } q = at(me.x + d.x, me.z + d.y); return true; };
     ImVec2 q, r;
-    if (g_nv.path.size() > 1) { const auto v = nav::Resample(g_nv.path, 0.6f, range * 1.5f); for (size_t i = 1; i < v.size(); ++i) if (in(v[i - 1], q, false) && in(v[i], r, false)) dl->AddLine(q, r, A(WithAlpha(NavCol(), std::fabs(v[i].y - me.y) < 2.4f ? 1.f : 0.35f)), 2.4f * S * k); }
-    if (c.mapItems) for (auto& t : g_nv.things) if (std::fabs(t.p.y - me.y) < 3 && in(t.p, q, false)) dl->AddRectFilled(ImVec2(q.x - 2.2f * S * k, q.y - 2.2f * S * k), ImVec2(q.x + 2.2f * S * k, q.y + 2.2f * S * k), A(ItemColor(t.cat)), 1 * S);
-    if (g_nv.ghostOn && in(g_nv.ghost.p, q, false)) dl->AddCircle(q, 4 * S * k, A(GhostCol()), 16, 1.8f * S);
-    if (!g_nv.path.empty() && in(g_nv.path.back(), q, true)) { const float d = 5 * S * k; ImVec2 v[4] = {{q.x, q.y - d}, {q.x + d, q.y}, {q.x, q.y + d}, {q.x - d, q.y}}; dl->AddConvexPolyFilled(v, 4, A(NavCol())); }
+    if (g_nv.path.size() > 1) { const auto v = nav::Resample(g_nv.path, 0.6f, range * 1.5f); for (size_t i = 1; i < v.size(); ++i) if (in(v[i - 1], q, false) && in(v[i], r, false)) dl->AddLine(q, r, A(WithAlpha(way, std::fabs(v[i].y - me.y) < 2.4f ? 1.f : 0.35f)), 2.4f * S * k); }
+    if (c.mapItems) for (auto& t : g_nv.things) if (std::fabs(t.p.y - me.y) < 3 && in(t.p, q, false)) dl->AddRectFilled(ImVec2(q.x - 2.2f * S * k, q.y - 2.2f * S * k), ImVec2(q.x + 2.2f * S * k, q.y + 2.2f * S * k), A(WidItem(w, t.cat)), 1 * S);
+    if (g_nv.ghostOn && in(g_nv.ghost.p, q, false)) dl->AddCircle(q, 4 * S * k, A(c.wdTheme ? way : GhostCol()), 16, 1.8f * S);
+    if (!g_nv.path.empty() && in(g_nv.path.back(), q, true)) { const float d = 5 * S * k; ImVec2 v[4] = {{q.x, q.y - d}, {q.x + d, q.y}, {q.x, q.y + d}, {q.x - d, q.y}}; dl->AddConvexPolyFilled(v, 4, A(way)); }
     if (c.mapFoes) for (auto& e : g_nv.foes) {
         if (!in(e.p, q, MainFoe(e.type))) continue;
-        const bool level = std::fabs(e.p.y - me.y) < 2.4f; ImU32 fc = WithAlpha(FoeCol(e), level ? 1.f : 0.45f); const float t = e.yaw - (c.mapTurn ? g_nv.yaw : 0.f), rad = (MainFoe(e.type) ? 5.f : 3.f) * S * k; const ImVec2 d(std::sin(t), -std::cos(t));
+        const bool level = std::fabs(e.p.y - me.y) < 2.4f; ImU32 fc = WithAlpha(c.wdTheme ? LerpCol(WidState(w, e.state), IM_COL32_WHITE, e.state == nav::FS_Chase ? 0.f : 0.25f) : FoeCol(e), level ? 1.f : 0.45f); const float t = e.yaw - (c.mapTurn ? g_nv.yaw : 0.f), rad = (MainFoe(e.type) ? 5.f : 3.f) * S * k; const ImVec2 d(std::sin(t), -std::cos(t));
         if (level && MainFoe(e.type)) dl->AddTriangleFilled(ImVec2(q.x + d.x * rad * 2, q.y + d.y * rad * 2), ImVec2(q.x - d.y * rad * 0.8f, q.y + d.x * rad * 0.8f), ImVec2(q.x + d.y * rad * 0.8f, q.y - d.x * rad * 0.8f), A(fc));
         dl->AddCircleFilled(q, rad, A(fc), 16);
         if (!level && MainFoe(e.type)) { const char* up = e.p.y > me.y ? "↑" : "↓"; WText(dl, F_Small, F_Small->FontSize * k, ImVec2(q.x + rad + 1 * S, q.y - F_Small->FontSize * k * 0.5f), C_TEXT, up, true); }
@@ -130,7 +147,7 @@ void WidMap(ImDrawList* dl, ImVec2 disp) {
     const float t = c.mapTurn ? 0.f : g_nv.yaw, l = 7 * S * k; const ImVec2 d(std::sin(t), -std::cos(t));
     const ImVec2 tip(o.x + d.x * l, o.y + d.y * l), p1(o.x - d.x * l * 0.7f - d.y * l * 0.65f, o.y - d.y * l * 0.7f + d.x * l * 0.65f), p2(o.x - d.x * l * 0.7f + d.y * l * 0.65f, o.y - d.y * l * 0.7f - d.x * l * 0.65f);
     dl->AddTriangleFilled(tip, p1, p2, A(IM_COL32_WHITE)); dl->AddTriangle(tip, p1, p2, A(RGBA(0, 0, 0, 0.6f)), 1.2f * S);
-    if (g_strips.empty()) { const char* m = g_nv.building ? "Изучаю дом…" : "Нет плана"; ImVec2 ts = WSize(F_Small, F_Small->FontSize * k, m); WText(dl, F_Small, F_Small->FontSize * k, ImVec2(o.x - ts.x * 0.5f, o.y + R * 0.45f), C_DIM, m, true); }
+    if (g_strips.empty()) { const char* m = g_nv.building ? "Изучаю дом…" : "Нет плана"; ImVec2 ts = WSize(F_Small, F_Small->FontSize * k, m); WText(dl, F_Small, F_Small->FontSize * k, ImVec2(o.x - ts.x * 0.5f, o.y + R * 0.45f), WidDim(w), m, true); }
 }
 
 // ---------------------------------------------------------------- 2: the enemies
@@ -145,20 +162,20 @@ void WidFoes(ImDrawList* dl, ImVec2 disp, bool sample) {
     const ImVec2 size(W, v.size() * (rowH + gap) - gap + pad * 2), a = WidPlace(WG_Foes, size, disp), b(a.x + W, a.y + size.y); const float fs = F_Semi->FontSize * k, ss = F_Small->FontSize * k;
     if (w.look) WidBack(dl, a, b, w, 10 * S * k);
     for (size_t i = 0; i < v.size(); ++i) {
-        const auto& f = v[i]; const float y = a.y + pad + i * (rowH + gap), part = std::clamp(1 - f.dist / 25.f, 0.03f, 1.f); const ImU32 sc = StateCol(f.state); const bool hunt = f.state == nav::FS_Chase;
+        const auto& f = v[i]; const float y = a.y + pad + i * (rowH + gap), part = std::clamp(1 - f.dist / 25.f, 0.03f, 1.f); const ImU32 sc = WidState(w, f.state), dc = WidDist(w, f.dist); const bool hunt = f.state == nav::FS_Chase;
         std::string dist = DistText(f.dist, f.p.y - g_nv.me.y), st = f.state ? nav::kFoeStates[f.state] : "";
         if (w.look == 0) {
             const ImVec2 p(a.x, y), q(b.x, y + rowH); WidBack(dl, p, q, w, 10 * S * k);
             if (hunt) dl->AddRect(p, q, A(WithAlpha(sc, 0.55f + 0.45f * std::sin(g_time * 9))), 10 * S * k, 0, 1.8f * S);
             dl->AddRectFilled(ImVec2(p.x, p.y + 11 * S * k), ImVec2(p.x + 3 * S * k, q.y - 11 * S * k), A(sc), 2 * S);
             const float dw = WSize(F_Small, ss, dist).x;
-            WText(dl, F_Semi, fs, ImVec2(p.x + 13 * S * k, p.y + 7 * S * k), C_TEXT, WCut(F_Semi, fs, f.label, W - dw - 34 * S * k), !w.back); WText(dl, F_Small, ss, ImVec2(p.x + 13 * S * k, p.y + 25 * S * k), sc, st, !w.back); WText(dl, F_Small, ss, ImVec2(q.x - 11 * S * k - dw, p.y + 9 * S * k), DangerCol(f.dist), dist, !w.back);
-            const ImVec2 u(p.x + 13 * S * k, q.y - 6 * S * k), z(q.x - 11 * S * k, q.y - 4 * S * k); dl->AddRectFilled(u, z, A(RGBA(255, 255, 255, 0.10f)), 2 * S); dl->AddRectFilled(u, ImVec2(u.x + (z.x - u.x) * part, z.y), A(DangerCol(f.dist)), 2 * S);
+            WText(dl, F_Semi, fs, ImVec2(p.x + 13 * S * k, p.y + 7 * S * k), C_TEXT, WCut(F_Semi, fs, f.label, W - dw - 34 * S * k), !w.back); WText(dl, F_Small, ss, ImVec2(p.x + 13 * S * k, p.y + 25 * S * k), sc, st, !w.back); WText(dl, F_Small, ss, ImVec2(q.x - 11 * S * k - dw, p.y + 9 * S * k), dc, dist, !w.back);
+            const ImVec2 u(p.x + 13 * S * k, q.y - 6 * S * k), z(q.x - 11 * S * k, q.y - 4 * S * k); dl->AddRectFilled(u, z, A(WithAlpha(c.wdTheme ? dc : IM_COL32_WHITE, c.wdTheme ? 0.18f : 0.10f)), 2 * S); dl->AddRectFilled(u, ImVec2(u.x + (z.x - u.x) * part, z.y), A(dc), 2 * S);
         } else {
             const float dw = WSize(F_Small, ss, dist).x, ty = y + (rowH - (w.look == 2 ? 5 * S * k : 0) - ss) * 0.5f;
             dl->AddCircleFilled(ImVec2(a.x + pad + 5 * S * k, ty + ss * 0.5f), 3.5f * S * k, A(sc), 14);
-            WText(dl, F_Small, ss, ImVec2(a.x + pad + 14 * S * k, ty), C_TEXT, WCut(F_Small, ss, st.empty() ? f.label : f.label + " · " + st, W - pad * 2 - dw - 24 * S * k), !w.back); WText(dl, F_Small, ss, ImVec2(b.x - pad - dw, ty), DangerCol(f.dist), dist, !w.back);
-            if (w.look == 2) { const ImVec2 u(a.x + pad, y + rowH - 6 * S * k), z(b.x - pad, y + rowH - 3 * S * k); dl->AddRectFilled(u, z, A(RGBA(255, 255, 255, 0.10f)), 2 * S); dl->AddRectFilled(u, ImVec2(u.x + (z.x - u.x) * part, z.y), A(DangerCol(f.dist)), 2 * S); }
+            WText(dl, F_Small, ss, ImVec2(a.x + pad + 14 * S * k, ty), C_TEXT, WCut(F_Small, ss, st.empty() ? f.label : f.label + " · " + st, W - pad * 2 - dw - 24 * S * k), !w.back); WText(dl, F_Small, ss, ImVec2(b.x - pad - dw, ty), dc, dist, !w.back);
+            if (w.look == 2) { const ImVec2 u(a.x + pad, y + rowH - 6 * S * k), z(b.x - pad, y + rowH - 3 * S * k); dl->AddRectFilled(u, z, A(WithAlpha(c.wdTheme ? dc : IM_COL32_WHITE, c.wdTheme ? 0.18f : 0.10f)), 2 * S); dl->AddRectFilled(u, ImVec2(u.x + (z.x - u.x) * part, z.y), A(dc), 2 * S); }
         }
     }
 }
@@ -174,9 +191,9 @@ void WidEscape(ImDrawList* dl, ImVec2 disp, bool sample) {
     if (w.look == 2) {
         const float D = 74 * S * k; const ImVec2 size(D + 170 * S * k, D), a = WidPlace(WG_Escape, size, disp), o(a.x + D * 0.5f, a.y + D * 0.5f); const float r = D * 0.5f - 7 * S * k;
         WidBack(dl, a, ImVec2(a.x + size.x, a.y + size.y), w, 14 * S * k);
-        dl->AddCircle(o, r, A(RGBA(255, 255, 255, 0.12f)), 48, 5 * S * k); if (part > 0.01f) { dl->PathArcTo(o, r, -IM_PI * 0.5f, -IM_PI * 0.5f + 2 * IM_PI * part, 48); dl->PathStroke(A(col), 0, 5 * S * k); }
+        dl->AddCircle(o, r, A(WithAlpha(c.wdTheme ? col : IM_COL32_WHITE, c.wdTheme ? 0.20f : 0.12f)), 48, 5 * S * k); if (part > 0.01f) { dl->PathArcTo(o, r, -IM_PI * 0.5f, -IM_PI * 0.5f + 2 * IM_PI * part, 48); dl->PathStroke(A(col), 0, 5 * S * k); }
         ImVec2 ts = WSize(F_Semi, fs, num); WText(dl, F_Semi, fs, ImVec2(o.x - ts.x * 0.5f, o.y - ts.y * 0.5f), C_TEXT, num, !w.back);
-        const float tw = 156 * S * k; WText(dl, F_Semi, fs, ImVec2(a.x + D + 2 * S, o.y - fs - 2 * S * k), C_TEXT, WCut(F_Semi, fs, nav::kExitNames[ex], tw), !w.back); WText(dl, F_Small, ss, ImVec2(a.x + D + 2 * S, o.y + 3 * S * k), C_DIM, WCut(F_Small, ss, tip, tw), !w.back);
+        const float tw = 156 * S * k; WText(dl, F_Semi, fs, ImVec2(a.x + D + 2 * S, o.y - fs - 2 * S * k), C_TEXT, WCut(F_Semi, fs, nav::kExitNames[ex], tw), !w.back); WText(dl, F_Small, ss, ImVec2(a.x + D + 2 * S, o.y + 3 * S * k), WidDim(w), WCut(F_Small, ss, tip, tw), !w.back);
         return;
     }
     std::vector<int> left; if (w.look == 0) for (int i = 0; i < nav::kStepCount && (int)left.size() < c.escRows; ++i) if (nav::kSteps[i].exit == ex && !nav::kSteps[i].extra && (f.live ? nav::Needed(f, i) && !(f.known[i] && f.done[i]) : true)) left.push_back(i);
@@ -184,9 +201,9 @@ void WidEscape(ImDrawList* dl, ImVec2 disp, bool sample) {
     WidBack(dl, a, b, w, 10 * S * k);
     const float nw = WSize(F_Semi, fs, num).x; float y = a.y + pad;
     WText(dl, F_Semi, fs, ImVec2(a.x + pad, y), C_TEXT, WCut(F_Semi, fs, nav::kExitNames[ex], W - pad * 2 - nw - 8 * S), !w.back); WText(dl, F_Semi, fs, ImVec2(b.x - pad - nw, y), col, num, !w.back); y += fs + 5 * S * k;
-    dl->AddRectFilled(ImVec2(a.x + pad, y), ImVec2(b.x - pad, y + 4 * S * k), A(RGBA(255, 255, 255, 0.12f)), 2 * S * k); if (part > 0.01f) dl->AddRectFilled(ImVec2(a.x + pad, y), ImVec2(a.x + pad + (W - pad * 2) * part, y + 4 * S * k), A(col), 2 * S * k); y += 9 * S * k;
+    dl->AddRectFilled(ImVec2(a.x + pad, y), ImVec2(b.x - pad, y + 4 * S * k), A(WithAlpha(c.wdTheme ? col : IM_COL32_WHITE, c.wdTheme ? 0.20f : 0.12f)), 2 * S * k); if (part > 0.01f) dl->AddRectFilled(ImVec2(a.x + pad, y), ImVec2(a.x + pad + (W - pad * 2) * part, y + 4 * S * k), A(col), 2 * S * k); y += 9 * S * k;
     WText(dl, F_Small, ss, ImVec2(a.x + pad, y), col, WCut(F_Small, ss, tip, W - pad * 2), !w.back); y += ss + 6 * S * k;
-    for (int i : left) { const bool can = !f.live || nav::Ready(f, i); dl->AddCircle(ImVec2(a.x + pad + 5 * S * k, y + rowH * 0.5f), 4 * S * k, A(RGBA(255, 255, 255, can ? 0.5f : 0.2f)), 14, 1.3f * S); WText(dl, F_Small, ss, ImVec2(a.x + pad + 16 * S * k, y + (rowH - ss) * 0.5f), can ? C_DIM : C_FAINT, WCut(F_Small, ss, nav::kSteps[i].name, W - pad * 2 - 16 * S * k), !w.back); y += rowH; }
+    for (int i : left) { const bool can = !f.live || nav::Ready(f, i); dl->AddCircle(ImVec2(a.x + pad + 5 * S * k, y + rowH * 0.5f), 4 * S * k, A(WithAlpha(c.wdTheme ? col : IM_COL32_WHITE, can ? (c.wdTheme ? 0.95f : 0.5f) : 0.25f)), 14, 1.3f * S); WText(dl, F_Small, ss, ImVec2(a.x + pad + 16 * S * k, y + (rowH - ss) * 0.5f), can ? WidDim(w) : C_FAINT, WCut(F_Small, ss, nav::kSteps[i].name, W - pad * 2 - 16 * S * k), !w.back); y += rowH; }
 }
 
 // ---------------------------------------------------------------- 4 and 5: a line with a picture
@@ -198,7 +215,7 @@ void WidLine(ImDrawList* dl, int id, ImVec2 disp, const std::string& big, const 
     WidBack(dl, a, b, w, 10 * S * k);
     icon(ImVec2(a.x + pad + ic * 0.5f, (a.y + b.y) * 0.5f), ic * 0.5f, col);
     const float x = a.x + pad + ic + 8 * S * k, y = (a.y + b.y) * 0.5f - (s.empty() ? fs * 0.5f : (fs + ss + 3 * S * k) * 0.5f);
-    dl->PushClipRect(a, b, true); WText(dl, F_Semi, fs, ImVec2(x, y), C_TEXT, t, !w.back); if (!s.empty()) WText(dl, F_Small, ss, ImVec2(x, y + fs + 3 * S * k), C_DIM, s, !w.back); dl->PopClipRect();
+    dl->PushClipRect(a, b, true); WText(dl, F_Semi, fs, ImVec2(x, y), C_TEXT, t, !w.back); if (!s.empty()) WText(dl, F_Small, ss, ImVec2(x, y + fs + 3 * S * k), WidDim(w), s, !w.back); dl->PopClipRect();
 }
 void TurnIcon(ImDrawList* dl, int kind, ImVec2 o, float r, ImU32 col) {
     const float th = std::max(2.f, r * 0.24f), h = r * 0.72f; auto head = [&](ImVec2 p, float ang) { ImVec2 d(std::cos(ang), std::sin(ang)); const float s = r * 0.45f; dl->AddTriangleFilled(ImVec2(p.x + d.x * s, p.y + d.y * s), ImVec2(p.x - d.y * s * 0.85f, p.y + d.x * s * 0.85f), ImVec2(p.x + d.y * s * 0.85f, p.y - d.x * s * 0.85f), A(col)); };
@@ -230,14 +247,14 @@ void WidUse(ImDrawList* dl, ImVec2 disp, bool sample) {
 void WidGhost(ImDrawList* dl, ImVec2 disp, bool sample) {
     const Widget& w = g_cfg.wid[WG_Ghost]; const bool on = g_nv.ghostOn && g_nv.aheadOk; if (!on && !sample) return;
     static float v = 0; v = Approach(v, on ? g_nv.ahead : 3.6f, 6.f);
-    const float k = w.scale, fs = (w.look == 0 ? F_Title : F_Semi)->FontSize * k, ss = F_Small->FontSize * k, pad = 9 * S * k; ImFont* f = w.look == 0 ? F_Title : F_Semi; const ImU32 col = v >= 0 ? RGBA(112, 224, 150) : RGBA(255, 120, 110);
+    const float k = w.scale, fs = (w.look == 0 ? F_Title : F_Semi)->FontSize * k, ss = F_Small->FontSize * k, pad = 9 * S * k; ImFont* f = w.look == 0 ? F_Title : F_Semi; const ImU32 col = GapCol(w, v >= 0);
     char b[32]; snprintf(b, sizeof b, "%s%.1f м", v >= 0 ? "+" : "–", std::fabs(v)); std::string t = b; const char* what = v >= 0 ? "впереди призрака" : "позади призрака";
     if (w.look == 2) t += std::string(" · ") + what;
     const ImVec2 ts = WSize(f, fs, t), ws = WSize(F_Small, ss, "впереди призрака"); const float W = std::max(w.look == 1 ? 190 * S * k : ts.x, w.look == 0 ? ws.x : 0.f) + pad * 2.4f, H = ts.y + pad * 1.5f + (w.look == 0 ? ss + 2 * S * k : w.look == 1 ? 9 * S * k : 0);
     const ImVec2 a = WidPlace(WG_Ghost, ImVec2(W, H), disp), e(a.x + W, a.y + H); WidBack(dl, a, e, w, 10 * S * k); const float mid = (a.x + e.x) * 0.5f;
     WText(dl, f, fs, ImVec2(mid - ts.x * 0.5f, a.y + pad * 0.7f), col, t, !w.back);
-    if (w.look == 0) { ImVec2 q = WSize(F_Small, ss, what); WText(dl, F_Small, ss, ImVec2(mid - q.x * 0.5f, a.y + pad * 0.7f + ts.y + 1 * S), C_DIM, what, !w.back); }
-    if (w.look == 1) { const float y = e.y - pad - 2 * S, half = W * 0.5f - pad * 1.2f, x = mid + std::clamp(v / 15.f, -1.f, 1.f) * half; dl->AddRectFilled(ImVec2(mid - half, y), ImVec2(mid + half, y + 4 * S * k), A(RGBA(255, 255, 255, 0.12f)), 2 * S); dl->AddRectFilled(ImVec2(std::min(mid, x), y), ImVec2(std::max(mid, x), y + 4 * S * k), A(col), 2 * S); dl->AddLine(ImVec2(mid, y - 2 * S), ImVec2(mid, y + 6 * S * k), A(C_TEXT), 1.5f * S); }
+    if (w.look == 0) { ImVec2 q = WSize(F_Small, ss, what); WText(dl, F_Small, ss, ImVec2(mid - q.x * 0.5f, a.y + pad * 0.7f + ts.y + 1 * S), WidDim(w), what, !w.back); }
+    if (w.look == 1) { const float y = e.y - pad - 2 * S, half = W * 0.5f - pad * 1.2f, x = mid + std::clamp(v / 15.f, -1.f, 1.f) * half; dl->AddRectFilled(ImVec2(mid - half, y), ImVec2(mid + half, y + 4 * S * k), A(WithAlpha(g_cfg.wdTheme ? WidCol(w) : IM_COL32_WHITE, g_cfg.wdTheme ? 0.20f : 0.12f)), 2 * S); dl->AddRectFilled(ImVec2(std::min(mid, x), y), ImVec2(std::max(mid, x), y + 4 * S * k), A(col), 2 * S); dl->AddLine(ImVec2(mid, y - 2 * S), ImVec2(mid, y + 6 * S * k), A(C_TEXT), 1.5f * S); }
 }
 
 // ================================================================== the warning at the edges
@@ -278,6 +295,7 @@ void DrawWidgets(ImDrawList* dl, ImVec2 disp) {
         case WG_Turn: WidTurn(dl, disp, look); break;
         case WG_Use: WidUse(dl, disp, look); break;
         case WG_Ghost: WidGhost(dl, disp, look); break;
+        case WG_Timer: WidTimer(dl, disp, look); break;
         }
         g_alpha = sa;
     }
@@ -346,11 +364,11 @@ void DrawHudEditor(ImDrawList* dl, ImVec2 disp) {
 // ================================================================== the tab
 struct HudLook { const char* name; const char* desc; unsigned on; int look[WG_Count]; bool foeWay, foeState, foeLook, dang; int dangStyle; bool hide; };
 const HudLook kHudLooks[] = {
-    {"Минимум", "Только подсказка, куда идти", 1u << WG_Turn, {0, 0, 0, 0, 2, 2, 2}, false, false, false, false, 0, false},
-    {"Разведка", "Мини-карта, компас и планы врагов", 1u << WG_Compass | 1u << WG_Map | 1u << WG_Foes, {0, 0, 1, 1, 0, 0, 0}, true, true, true, false, 2, true},
-    {"Спидран", "Путь, побег, предмет и призрак", 1u << WG_Escape | 1u << WG_Turn | 1u << WG_Use | 1u << WG_Ghost, {1, 1, 1, 1, 1, 2, 1}, false, false, false, false, 0, false},
-    {"Хоррор", "Почти пустой экран и тревога по краям", 0, {1, 2, 2, 2, 2, 2, 2}, false, false, false, true, 0, false},
-    {"Всё сразу", "Все виджеты и подсказки", (1u << WG_Count) - 1, {0, 0, 0, 0, 0, 0, 0}, true, true, true, true, 2, true},
+    {"Минимум", "Только подсказка, куда идти", 1u << WG_Turn, {0, 0, 0, 0, 2, 2, 2, 4}, false, false, false, false, 0, false},
+    {"Разведка", "Мини-карта, компас и планы врагов", 1u << WG_Compass | 1u << WG_Map | 1u << WG_Foes, {0, 0, 1, 1, 0, 0, 0, 4}, true, true, true, false, 2, true},
+    {"Спидран", "Таймер, путь, побег, предмет и призрак", 1u << WG_Escape | 1u << WG_Turn | 1u << WG_Use | 1u << WG_Ghost | 1u << WG_Timer, {1, 1, 1, 1, 1, 2, 1, 0}, false, false, false, false, 0, false},
+    {"Хоррор", "Почти пустой экран и тревога по краям", 0, {1, 2, 2, 2, 2, 2, 2, 1}, false, false, false, true, 0, false},
+    {"Всё сразу", "Все виджеты и подсказки", (1u << WG_Count) - 1, {0, 0, 0, 0, 0, 0, 0, 0}, true, true, true, true, 2, true},
 };
 void HudPreset(int i) {
     const HudLook& l = kHudLooks[i]; Config& c = g_cfg;
@@ -361,7 +379,7 @@ void TabHud() {
     Config& c = g_cfg; ImDrawList* dl = ImGui::GetWindowDrawList(); const float w = ImGui::GetContentRegionAvail().x, gap = 8 * S;
     if (Button("hded", "Расставить всё мышью", ImVec2(w, 46 * S), true, F_Semi)) { g_hudEdit = true; g_hudHidden = false; }
     ImGui::Dummy(ImVec2(w, 2 * S));
-    SegRow("hdsub", nullptr, &g_hudSub, {"Виджеты", "Тревога по краям", "Готовые наборы"});
+    SegRow("hdsub", nullptr, &g_hudSub, {"Виджеты", "Тревога по краям", "Готовые наборы", "Рекорды"});
     if (g_hudSub == 0) {
         const int cols = w > 460 * S ? 2 : 1; const ImVec2 g = ImGui::GetCursorScreenPos(), cell((w - gap * (cols - 1)) / cols, 60 * S);
         for (int i = 0; i < WG_Count; ++i) {
@@ -374,18 +392,27 @@ void TabHud() {
         const int i = std::clamp(g_hudSel, 0, WG_Count - 1); Widget& q = c.wid[i];
         SectionLabel((std::string("НАСТРОЙКА: ") + kWidgets[i].name).c_str());
         ImGui::PushID(8600 + i);
-        SegRow("look", "Вид", &q.look, {kWidgets[i].looks[0], kWidgets[i].looks[1], kWidgets[i].looks[2]});
+        { const auto& l = kWidgets[i].looks; if (l[3]) SegRow("look", "Вид", &q.look, {l[0], l[1], l[2], l[3], l[4]}); else SegRow("look", "Вид", &q.look, {l[0], l[1], l[2]}); }
         PctRow("scale", "Размер", &q.scale, 0.6f, 2.f);
         ToggleRow("back", "Подложка", nullptr, &q.back, true);
         if (q.back) PctRow("alpha", "Непрозрачность подложки", &q.alpha, 0.1f, 1.f);
-        if (i != WG_Foes && i != WG_Ghost) { ToggleRow("accent", "Цветом акцента", nullptr, &q.accent, true); if (!q.accent) ColorRow("col", "Цвет", q.col); }
+        if (c.wdTheme || (i != WG_Foes && i != WG_Ghost)) { ToggleRow("accent", "Цветом акцента", nullptr, &q.accent, true); if (!q.accent) ColorRow("col", "Цвет", q.col); }
         if (i == WG_Compass) { SliderRow("cw", "Ширина", &c.cmpW, 240.f, 1100.f, "%.0f px"); SliderRow("cv", "Угол обзора", &c.cmpView, 90.f, 360.f, "%.0f°"); ToggleRow("cf", "Враги", nullptr, &c.cmpFoes, true); ToggleRow("cg", "Цель", nullptr, &c.cmpGoal, true); ToggleRow("cm", "Метки с карты", nullptr, &c.cmpMarks, true); ToggleRow("ci", "Предметы", nullptr, &c.cmpItems, true); ToggleRow("ch", "Укрытия", nullptr, &c.cmpHide, true); }
         if (i == WG_Map) { SliderRow("ms", "Диаметр", &c.mapSize, 120.f, 420.f, "%.0f px"); SliderRow("mr", "Радиус обзора", &c.mapRange, 8.f, 50.f, "%.0f м"); ToggleRow("mt", "Поворачивать за взглядом", nullptr, &c.mapTurn, true); ToggleRow("mi", "Предметы", nullptr, &c.mapItems, true); ToggleRow("mf", "Враги", nullptr, &c.mapFoes, true); }
         if (i == WG_Foes) IntSliderRow("fm", "Сколько показывать", &c.foesMost, 1, 6);
+        if (i == WG_Timer) TimerRows();
         if (i == WG_Escape) IntSliderRow("er", "Сколько дел показывать", &c.escRows, 0, 8);
         if (q.x >= 0 && Button("home", "Вернуть на обычное место", ImVec2(230 * S, 36 * S), false, F_Body)) { q.x = q.y = -1.f; ConfigMarkDirty(); }
         ImGui::PopID();
-        BindRow(BA_Widgets);
+        SectionLabel("ЦВЕТА ВСЕХ ВИДЖЕТОВ");
+        ToggleRow("wdth", "Всё в цвет темы", "Рамки, подложки, цифры и значки — оттенки одного цвета. Выключите, чтобы у каждого смысла был свой цвет", &c.wdTheme);
+        if (c.wdTheme) {
+            ToggleRow("wdal", "Погоню выделять красным", nullptr, &c.wdAlarm, true);
+            PctRow("wdti", "Оттенок подложки", &c.wdTint, 0.f, 0.6f); PctRow("wded", "Заметность рамки", &c.wdEdge, 0.f, 1.f);
+            if (std::any_of(std::begin(c.wid), std::end(c.wid), [](const Widget& x) { return !x.accent; }) && Button("wdall", "Всем виджетам цвет темы", ImVec2(250 * S, 36 * S), false, F_Body)) { for (auto& x : c.wid) x.accent = true; ConfigMarkDirty(); }
+        }
+        PctRow("wdro", "Скругление", &c.wdRound, 0.f, 2.f);
+        BindRow(BA_Widgets); BindRow(BA_Timer);
         Note("Пока открыта эта вкладка, включённые виджеты видны за меню: изменения заметны сразу. Клавиша прячет и возвращает их во время игры.");
     } else if (g_hudSub == 1) {
         ToggleRow("dgon", "Тревога по краям", "Края экрана наливаются цветом, когда враг близко: чем ближе, тем сильнее и чаще пульс", &c.dangOn);
@@ -396,7 +423,8 @@ void TabHud() {
         ToggleRow("dgsc", "Жёлтая, пока враг не гонится", nullptr, &c.dangState, true);
         ColorRow("dgcl", "Цвет", c.dangCol);
         Note("Пока открыта эта страница, тревога показывается для примера.");
-    } else {
+    } else if (g_hudSub == 3) RecordsPage();
+    else {
         for (int i = 0; i < (int)std::size(kHudLooks); ++i) {
             const float h = 58 * S; const ImVec2 p = ImGui::GetCursorScreenPos(); ImGui::PushID(8700 + i);
             if (ImGui::InvisibleButton("##set", ImVec2(w, h))) { HudPreset(i); Toast(std::string("Набор «") + kHudLooks[i].name + "» включён", TK_Success, TC_Game); }

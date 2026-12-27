@@ -134,7 +134,7 @@ static void NavLogic() {
 }
 
 static Obj puzzles, carM, hideO, plankO, nurse, nurseAgent, tool, toolCol;
-static void NStep(float dt, int n = 1) { for (int i = 0; i < n; ++i) { GStep(dt); nv::Tick(); } }
+static void NStep(float dt, int n = 1) { for (int i = 0; i < n; ++i) { ti::Tick(); GStep(dt); nv::Tick(); } }
 static void NWait(int n = 80) { for (int i = 0; i < n; ++i) { NStep(0.02f); Sleep(5); } }      // the clients' own clock is the real one
 static nav::Shared& N() { return nav::g_nav; }
 static void NavGame() {

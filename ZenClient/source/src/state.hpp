@@ -19,13 +19,13 @@ enum BindAct { BA_Restart = 0, BA_Pause, BA_ToMenu,             // actions of th
                BA_FullBright, BA_Hitboxes, BA_Radar, BA_Hud, BA_Clean,
                BA_Rewind, BA_Mark, BA_Return,
                BA_StepNext, BA_StepBack, BA_Guide, BA_MomentSave, BA_MomentLoad, BA_Crosshair,
-               BA_Navi, BA_HideWay, BA_Helper, BA_FoeWays, BA_Ghost, BA_GhostStart, BA_Widgets,
+               BA_Navi, BA_HideWay, BA_Helper, BA_FoeWays, BA_Ghost, BA_GhostStart, BA_Widgets, BA_Timer,
                BA_Slot1, BA_Slot2, BA_Slot3, BA_Slot4, BA_Slot5, BA_Slot6, BA_Count };
 inline constexpr int kSlots = 6;
 
 // Widgets of the "Студия HUD" tab, and the older blocks that can be put anywhere too.
-enum { WG_Compass = 0, WG_Map, WG_Foes, WG_Escape, WG_Turn, WG_Use, WG_Ghost };
-inline constexpr int WG_Count = 7, PL_Count = 5;
+enum { WG_Compass = 0, WG_Map, WG_Foes, WG_Escape, WG_Turn, WG_Use, WG_Ghost, WG_Timer };
+inline constexpr int WG_Count = 8, PL_Count = 5;
 struct Widget { bool on = false, accent = true, back = true; int look = 0; float x = -1.f, y = -1.f, scale = 1.f, alpha = 0.85f; float col[3] = {1.f, 1.f, 1.f}; };      // x, y: 0..1 of the free screen, -1 the usual place
 enum { PL_Hud = 0, PL_Radar, PL_Route, PL_Keys, PL_Speed };
 
@@ -217,7 +217,9 @@ struct Config {
     // ---- the edges of the screen warn of an enemy
     bool dangOn = false, dangPulse = true, dangState = true; int dangStyle = 0; float dangDist = 14.f, dangPower = 0.7f, dangCol[3] = {1.f, 0.22f, 0.28f};      // 0 all the edges, 1 a frame, 2 the side where the enemy is
     // ---- widgets
-    Widget wid[WG_Count];
+    Widget wid[WG_Count] = {{}, {}, {}, {}, {}, {}, {}, {true}};      // only the timer is there from the start
+    bool wdTheme = true, wdAlarm = true; float wdTint = 0.14f, wdEdge = 0.40f, wdRound = 1.f;      // theme: everything in the accent colour, otherwise a colour for every meaning; alarm: a hunting enemy stays red
+    int tmDigits = 2, tmSplits = 3; bool tmLabel = true, tmBest = true, tmBar = true, tmGrad = true, tmHideGame = true; float tmGlow = 0.45f;
     float place[PL_Count][2] = {{-1.f, -1.f}, {-1.f, -1.f}, {-1.f, -1.f}, {-1.f, -1.f}, {-1.f, -1.f}};
     float cmpW = 560.f, cmpView = 180.f; bool cmpFoes = true, cmpItems = false, cmpMarks = true, cmpHide = false, cmpGoal = true;
     float mapSize = 220.f, mapRange = 18.f; bool mapTurn = true, mapItems = true, mapFoes = true;

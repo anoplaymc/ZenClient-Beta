@@ -1,6 +1,6 @@
 // The map, the rewind, the rules and the log without the game: world.cpp, and the real features_world.inl and features_guide.inl against a small
 // imitation of a level. It checks our logic; it says nothing about how the real level behaves.
-//   g++ -O1 -std=c++20 -DNOMINMAX -DUNICODE -Isrc -static tests/world_test.cpp src/world.cpp src/guide.cpp src/nav.cpp src/state.cpp src/log.cpp -luser32 -o world_test.exe
+//   g++ -O1 -std=c++20 -DNOMINMAX -DUNICODE -Isrc -static tests/world_test.cpp src/world.cpp src/guide.cpp src/nav.cpp src/timer.cpp src/state.cpp src/log.cpp -luser32 -o world_test.exe
 //   world_test <empty folder>
 #include "../src/il2cpp.hpp"
 #include "../src/unity.hpp"
@@ -60,6 +60,9 @@ void AgentWarp(Il2CppObject* a, V3 p) { Of(a)->pos = p; ++g_warps; }
 static std::unordered_map<Il2CppObject*, V3> g_dest; static bool g_hasFloor = true; static int g_asked = 0;
 static std::unordered_map<std::string, int> g_prefs; static std::unordered_map<void*, std::vector<Obj*>> g_found;
 V3 AgentDestination(Il2CppObject* a) { return g_dest[a]; }
+static std::unordered_map<Il2CppObject*, std::vector<Obj*>> g_parts;
+void SetEnabled(Il2CppObject* o, bool on) { Of(o)->enabled = on; }
+Il2CppArray* ComponentsIn(Il2CppObject* go, void*, bool, bool) { static std::vector<char> v; auto& p = g_parts[go]; v.assign(sizeof(Il2CppArray) + 8 * (p.size() + 1), 0); auto* a = reinterpret_cast<Il2CppArray*>(v.data()); a->max_length = p.size(); for (size_t i = 0; i < p.size(); ++i) a->items[i] = p[i]; return a; }
 bool AgentOnMesh(Il2CppObject* a) { return g_dest.count(a) > 0; }
 bool HasFloor() { return g_hasFloor; }
 Il2CppObject* AnyTransform(Il2CppObject* o) { return il2::Alive(o) ? o : nullptr; }
@@ -87,6 +90,13 @@ std::vector<ItemCache> g_items;
 unsigned g_autoMask = 0;
 namespace pvp { bool on = false, over = false, cheated = false; bool On() { return on; } }
 bool g_needItems = false;
+const char *GAME = "", *UI_DLL = "";
+bool God() { return g_cfg.god; }
+bool Invis() { return g_cfg.invisible; }
+bool Frozen() { return g_cfg.freezeEnemies; }
+bool Fast() { return g_cfg.speed; }
+template <typename T> bool Hook(void* t, void*, T**) { return t != nullptr; }
+#include "../src/features_timer.inl"
 #include "../src/features_world.inl"
 int g_inHand = -1, g_gives = 0;
 namespace items { int HeldNow() { return g_inHand; } void Give(int i) { g_inHand = i; ++g_gives; } }
@@ -94,7 +104,6 @@ namespace items { int HeldNow() { return g_inHand; } void Give(int i) { g_inHand
 static int g_game = -1, g_games = 0;
 void ActionGame(int act) { g_game = act; ++g_games; }
 namespace {
-const char* GAME = "";
 #include "../src/features_guide.inl"
 #include "../src/features_nav.inl"
 }
@@ -358,6 +367,7 @@ static void GuideGame() {
 }
 
 #include "nav_test.inl"
+#include "timer_test.inl"
 
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -369,6 +379,8 @@ int main(int argc, char** argv) {
     GuideGame();
     NavLogic();
     NavGame();
+    TimerLogic();
+    TimerGame();
     printf("world: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;
 }

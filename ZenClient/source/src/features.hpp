@@ -4,6 +4,7 @@
 #include "world.hpp"
 #include "guide.hpp"
 #include "nav.hpp"
+#include "timer.hpp"
 
 int NpcTypeCount();                // enemy types known to the hitboxes; the index is a bit of Config::espNpcMask
 const char* NpcTypeName(int i);
@@ -26,6 +27,8 @@ void ActionKit(const guide::Kit& k);
 inline constexpr int kTabNaviId = 21, kTabEscapeId = 22, kTabGhostId = 23, kTabHudId = 24;
 enum NavAct { NA_Hide, NA_Rebuild, NA_GhostKeep, NA_GhostPlay, NA_GhostStop, NA_GhostStart, NA_GhostNear, NA_GhostDelete, NA_GhostRename, NA_GhostList, NA_GhostRec };
 void ActionNav(int act, const std::string& file = "", const std::string& name = "");      // Hide: the way to a hiding place, on and off; GhostPlay: a file, "" the last run
+enum TimerAct { TA_Delete, TA_Clear };
+void ActionTimer(int act, int exit = 0, int diff = 0);       // the records of the timer
 void ActionUiPress(const UiElem& e, int dir = 0, float value = 0.f);  // dir: dropdown step
 
 // Render-thread hooks for the dev command channel

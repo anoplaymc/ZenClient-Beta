@@ -12,6 +12,7 @@ nav::Facts facts;
 int scene = -1, foeAt = 0;
 uintptr_t player = 0, foeId = 0;
 uint32_t puzzleH = 0, carH = 0, crankH = 0;
+bool tips = false;                                     // the helper or a widget of the escapes is on, not only the timer
 bool working = false, ready = false, moved = false, hiding = false, foeBusy = false, walked = false, tellReady = false;
 float wayT = 0, renewT = 0, hideT = 0, factT = 0, puzzleT = 0, foeT = 0, holdT = 0, crankT = 0;
 long long tick = 0;
@@ -190,7 +191,9 @@ void ReadFacts() {
             else if (offFlag[i] >= 0) { f.known[i] = true; f.done[i] = s.need > 0 ? il2::At<float>(z, offFlag[i]) >= s.need - 0.01f : il2::At<bool>(z, offFlag[i]); }
         }
         // ---- what has just been done
-        if (tellReady && facts.live && g_cfg.escTell && !pvp::On())
+        ti::bestExit = nav::BestExit(f);
+        if (tellReady && facts.live) for (int i = 0; i < nav::kStepCount; ++i) if (f.known[i] && f.done[i] && !facts.done[i] && nav::kSteps[i].exit != nav::EX_Stash) ti::watch.Passed(i);
+        if (tellReady && facts.live && tips && g_cfg.escTell && !pvp::On())
             for (int i = 0; i < nav::kStepCount; ++i) if (f.known[i] && f.done[i] && !facts.done[i] && nav::kSteps[i].exit != nav::EX_Stash) {
                 int d, a; nav::Count(f, nav::kSteps[i].exit, d, a);
                 Say(std::string(nav::kExitNames[nav::kSteps[i].exit]) + ": " + std::to_string(d) + " из " + std::to_string(a), TK_Success);
@@ -237,7 +240,8 @@ void Tick() {
     const bool tabNavi = menu && c.tab == kTabNaviId, tabEsc = menu && c.tab == kTabEscapeId, tabHud = menu && c.tab == kTabHudId;
     const bool plans = c.foeWay, wantFoes = c.foeWay || c.foeLook || c.foeState || c.dangOn || wid(WG_Foes) || wid(WG_Compass) || wid(WG_Map) || tabNavi || tabHud;
     const bool wantWay = c.navOn || wid(WG_Turn) || wid(WG_Map) || hiding, wantFloor = wantWay || c.foeWay || tabNavi;
-    const bool wantFacts = c.escHelp || wid(WG_Escape) || wid(WG_Use) || tabEsc;
+    tips = c.escHelp || wid(WG_Escape) || wid(WG_Use) || tabEsc;
+    const bool wantFacts = tips || wid(WG_Timer);
 
     // ---- the floor: first the places where the player has walked, then everything the game knows
     if (wantFloor) {
@@ -270,14 +274,14 @@ void Tick() {
 
     // ---- things in the hands, the flags of the puzzles
     static int held = -1;
-    if ((holdT -= dt) <= 0) { holdT = 0.2f; held = wantFacts ? items::HeldNow() : -1; }
+    if ((holdT -= dt) <= 0) { holdT = 0.2f; held = tips ? items::HeldNow() : -1; }
     puzzleT -= dt; crankT -= dt;
-    if (wantFacts && (factT -= dt) <= 0) { factT = 0.4f; ReadFacts(); }
+    if (wantFacts && (factT -= dt) <= 0) { factT = wid(WG_Timer) ? 0.1f : 0.4f; ReadFacts(); }
     if (!wantFacts) { facts = {}; tellReady = false; }
     const bool wantItems = (wid(WG_Compass) && c.cmpItems) || (wid(WG_Map) && c.mapItems);
-    gd::wantThings = (wantFacts && facts.live) || wantItems;
+    gd::wantThings = (tips && facts.live) || wantItems;
     nav::Advice tip;
-    if (wantFacts) tip = nav::Advise(facts, c.escExit - 1, held, gd::things, wr::me);
+    if (tips) tip = nav::Advise(facts, c.escExit - 1, held, gd::things, wr::me);
 
     // ---- hiding places
     const bool wantHides = hiding || c.hideShow || wid(WG_Compass) || tabNavi;

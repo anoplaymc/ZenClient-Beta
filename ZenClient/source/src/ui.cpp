@@ -1134,6 +1134,7 @@ void TabClient() {
 #include "ui_guide.inl"
 #include "ui_nav.inl"
 #include "ui_hud.inl"
+#include "ui_timer.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {

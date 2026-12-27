@@ -125,6 +125,7 @@ template <typename T> bool Hook(void* target, void*, T** orig) {
 #include "../src/modes.hpp"
 #include "../src/features_pvp.inl"
 #include "../src/items.hpp"
+namespace ti { static int cheats = 0; void Cheat() { ++cheats; } }        // the timer has its own test
 #include "../src/features_items.inl"
 
 int Pref(const char* k) { return pvp::hk_GetInt1(il2::Str(k), nullptr); }
