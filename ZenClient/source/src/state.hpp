@@ -169,7 +169,7 @@ struct Config {
     bool senseOn = false; float senseDist = 15.f;
     // ---- watermark
     int wmPos = 0;                 // 0 top centre, 1 top left, 2 top right, 3 bottom left, 4 bottom centre, 5 bottom right
-    int wmStyle = 0;               // 0 pill, 1 rectangle, 2 text only
+    int wmStyle = 0;               // 0 pill, 1 rectangle, 2 text only, 3 a capsule for each element, 4 a bar across the screen
     bool wmName = true, wmFps = true, wmTime = false, wmCoins = false, wmStatus = false, wmDot = true;
     bool wmDay = true;             // current day while in a run
     std::string wmText = "ZenClient";
@@ -177,6 +177,19 @@ struct Config {
     bool wmFrame = false, wmGraph = false, wmBorder = true, wmTextAccent = false;
     float wmBgCol[3] = {0.024f, 0.027f, 0.035f};
     float wmOffX = 0.f, wmOffY = 0.f;
+    std::string wmNote = "{date}", wmOrder;      // own text; order of the elements (WmEl), "" = the usual one
+    bool wmNoteOn = false, wmDate = false, wmRun = false, wmEnemy = false, wmMods = false, wmVersion = false;
+    int wmTimeFmt = 0, wmGraphKind = 0; float wmGraphW = 66.f;
+    bool wmColumn = false, wmRadOn = false, wmUpper = false, wmOutline = false, wmPulse = true;
+    float wmHeight = 34.f, wmPad = 14.f, wmGap = 9.f, wmRad = 10.f, wmTextK = 1.f, wmSpace = 0.f;
+    int wmFont = 0, wmSep = 0, wmLine = 0, wmIcon = 0;
+    int wmFill = 0;                // 0 one colour, 1 two colours, 2 two colours that move
+    float wmFillCol[3] = {0.05f, 0.22f, 0.16f}, wmOpacity = 1.f;
+    bool wmColOn = false;          // the colours below are used
+    float wmNameCol[3] = {0.925f, 0.933f, 0.949f}, wmTextCol[3] = {0.784f, 0.804f, 0.839f}, wmSepCol[3] = {1, 1, 1}, wmDotCol[3] = {0.204f, 0.827f, 0.471f}, wmEdgeCol[3] = {1, 1, 1}, wmGlowCol[3] = {0.27f, 0.87f, 0.55f};
+    int wmFx = 0; bool wmFxAll = false; float wmFxSpeed = 1.f;
+    int wmEdge = 0; float wmEdgeW = 1.f, wmEdgeA = 0.08f, wmGlow = 0.f, wmShadow = 0.55f;
+    int wmShow = 0, wmEnter = 0;   // 0 always, 1 in a run, 2 in the main menu, 3 while this menu is closed; 0 slides in, 1 fades in
     // ---- information panel, radar
     bool hudOn = false;
     int hudPos = 1;                // 0 top left, 1 top right, 2 bottom left, 3 bottom right

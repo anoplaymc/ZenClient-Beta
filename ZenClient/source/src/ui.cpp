@@ -163,7 +163,7 @@ void TextWrapped(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const char* t, fl
 float WrappedHeight(ImFont* f, const char* t, float w) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, w, t).y; }
 
 // ------------------------------------------------------------------ icons (vector)
-enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART };
+enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE };
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     float th = 1.6f * S;
     switch (ic) {
@@ -273,6 +273,11 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     }
     case IC_CHART:
         for (int i = 0; i < 3; ++i) dl->AddRect(ImVec2(c.x - r * 0.9f + i * r * 0.65f, c.y + r * (0.1f - 0.45f * i)), ImVec2(c.x - r * 0.45f + i * r * 0.65f, c.y + r * 0.85f), col, 1 * S, 0, th);
+        break;
+    case IC_BADGE:
+        dl->AddRect(ImVec2(c.x - r * 1.05f, c.y - r * 0.5f), ImVec2(c.x + r * 1.05f, c.y + r * 0.5f), col, r * 0.5f, 0, th);
+        dl->AddCircleFilled(ImVec2(c.x - r * 0.52f, c.y), r * 0.18f, col, 12);
+        dl->AddLine(ImVec2(c.x - r * 0.12f, c.y), ImVec2(c.x + r * 0.62f, c.y), col, th);
         break;
     case IC_CROSS:
         dl->AddLine(ImVec2(c.x - r * 0.42f, c.y - r * 0.42f), ImVec2(c.x + r * 0.42f, c.y + r * 0.42f), col, th * 1.3f);
@@ -597,99 +602,6 @@ void BuildFonts(float h) {
 #include "ui_fx.inl"
 inline float EaseOutBack(float t) { const float c1 = 1.70158f, c3 = c1 + 1.f; float x = t - 1.f; return 1.f + c3 * x * x * x + c1 * x * x; }
 
-// ------------------------------------------------------------------ watermark
-void DrawWatermark(ImDrawList* dl, ImVec2 disp) {
-    const Config& c = g_cfg;
-    bool inGame, inMenu; float coins; int day, dayMax;
-    { std::lock_guard<std::mutex> lk(g_snap.mtx); inGame = g_snap.inGame; inMenu = g_snap.inMainMenu; coins = g_snap.coins; day = g_snap.day; dayMax = g_snap.dayMax; }
-    bool showDay = c.wmDay && inGame && !inMenu && day > 0;
-    bool any = c.wmName || c.wmFps || c.wmTime || c.wmCoins || c.wmStatus || showDay;
-    any = any || c.wmFrame || c.wmGraph;
-    g_wmAnim = Approach(g_wmAnim, c.watermark && any && !c.cleanScreen ? 1.f : 0.f, 9.f);
-    if (g_wmAnim <= 0.002f) return;
-    ImGuiIO& io = ImGui::GetIO();
-    g_fpsTimer -= g_dt;
-    if (g_fpsTimer <= 0) { g_fpsTimer = 0.25f; g_fpsShown = io.Framerate; }
-    // segments
-    struct Seg { std::string t; ImFont* f; ImU32 col; };
-    std::vector<Seg> segs;
-    if (c.wmName) segs.push_back({c.wmText.empty() ? "ZenClient" : c.wmText, F_Semi, c.wmTextAccent ? Accent() : C_TEXT});
-    char buf[64];
-    if (c.wmFps) { snprintf(buf, sizeof buf, "%d FPS", (int)std::lround(g_fpsShown)); segs.push_back({buf, F_Body, RGBA(200, 205, 214)}); }
-    if (c.wmFrame) { snprintf(buf, sizeof buf, "%.1f мс", 1000.f / std::max(1.f, g_fpsShown)); segs.push_back({buf, F_Body, RGBA(200, 205, 214)}); }
-    if (c.wmTime) { SYSTEMTIME st; GetLocalTime(&st); snprintf(buf, sizeof buf, "%02d:%02d", st.wHour, st.wMinute); segs.push_back({buf, F_Body, RGBA(200, 205, 214)}); }
-    if (c.wmCoins) { snprintf(buf, sizeof buf, "%.0f монет", coins); segs.push_back({buf, F_Body, RGBA(255, 214, 120)}); }
-    if (showDay) {
-        if (dayMax > 0) snprintf(buf, sizeof buf, "День %d / %d", day, dayMax); else snprintf(buf, sizeof buf, "День %d", day);
-        segs.push_back({buf, F_Body, day >= dayMax && dayMax > 0 ? RGBA(255, 110, 120) : RGBA(200, 205, 214)});
-    }
-    if (c.wmStatus) segs.push_back({inMenu ? "Главное меню" : "В игре", F_Body, Accent()});
-    (void)inGame;
-    float k = c.wmScale;
-    auto size = [&](const Seg& sg) { return sg.f->CalcTextSizeA(sg.f->FontSize * k, FLT_MAX, 0.f, sg.t.c_str()); };
-    float h = 34 * S * k, dot = c.wmDot ? 5 * S * k : 0.f, pad = (c.wmStyle == 2 ? 4 : 14) * S * k, gap = 9 * S * k;
-    float sepW = F_Body->CalcTextSizeA(F_Body->FontSize * k, FLT_MAX, 0.f, "|").x;
-    float wTarget = pad * 2 + (dot > 0 ? dot * 2 + gap : 0.f);
-    for (size_t i = 0; i < segs.size(); ++i) wTarget += size(segs[i]).x + (i ? gap * 2 + sepW : 0.f);
-    // frame time graph of the last two seconds
-    static float graph[60]; static int gi = 0; static float gt = 0.f, gmax = 0.f;
-    gmax = std::max(gmax, g_dt); gt += g_dt;
-    if (gt >= 1 / 30.f) { graph[gi] = gmax; gi = (gi + 1) % 60; gt = 0.f; gmax = 0.f; }
-    float graphW = c.wmGraph ? 66 * S * k : 0.f;
-    if (graphW > 0) wTarget += graphW + (segs.empty() ? 0.f : gap);
-    g_wmWidth = g_wmWidth <= 0 ? wTarget : Approach(g_wmWidth, wTarget, 12.f);
-    float e = EaseOut(g_wmAnim), m = 12 * S;
-    bool top = c.wmPos <= 2;
-    float y = top ? m - (1 - e) * (h + 16 * S) : disp.y - h - m + (1 - e) * (h + 16 * S);
-    int col = c.wmPos == 1 || c.wmPos == 3 ? 0 : (c.wmPos == 2 || c.wmPos == 5) ? 2 : 1;
-    float x = col == 0 ? m : col == 2 ? disp.x - m - g_wmWidth : (disp.x - g_wmWidth) * 0.5f;
-    x = std::clamp(x + c.wmOffX * S, 0.f, std::max(0.f, disp.x - g_wmWidth));
-    y += c.wmOffY * S;
-    if (g_wmAnim > 0.99f) y = std::clamp(y, 0.f, std::max(0.f, disp.y - h));
-    if (std::fabs(c.wmOffX) < 40 && std::fabs(c.wmOffY) < 200) g_edge[c.wmPos] = std::max(0.f, (top ? y + h : disp.y - y) * e);
-    ImVec2 a(x, y), b(x + g_wmWidth, y + h);
-    float sa = g_alpha;
-    g_alpha = e;
-    float r = c.wmStyle == 0 ? h * 0.5f : 7 * S * k;
-    if (c.wmStyle != 2) {
-        bool glass = OverGlass(dl, c.blurHud);
-        Shadow(dl, a, b, r, 10 * S, 0.55f * c.wmAlpha);
-        Panel(dl, a, b, Col3(c.wmBgCol, c.wmAlpha), r, glass);
-        if (c.wmBorder) dl->AddRect(a, b, A(RGBA(255, 255, 255, 0.08f * c.wmAlpha / 0.93f)), r, 0, 1.f);
-        if (c.wmStyle == 1) dl->AddRectFilled(ImVec2(a.x, a.y + h * 0.22f), ImVec2(a.x + 3 * S, b.y - h * 0.22f), A(Accent()), 2 * S);
-    }
-    float tx = a.x + pad, cy = (a.y + b.y) * 0.5f;
-    if (dot > 0) {
-        ImVec2 dc(tx + dot, cy);
-        float pulse = 0.5f + 0.5f * std::sin(g_time * 3.0f);
-        dl->AddCircleFilled(dc, dot + 4 * S * k * pulse, A(RGBA(52, 211, 120, 0.18f * (1 - pulse * 0.6f))), 24);
-        dl->AddCircleFilled(dc, dot, A(RGBA(52, 211, 120)), 24);
-        tx += dot * 2 + gap;
-    }
-    dl->PushClipRect(ImVec2(a.x - 4, a.y - 4), ImVec2(b.x + 4, b.y + 4), true);
-    for (size_t i = 0; i < segs.size(); ++i) {
-        if (i) {
-            tx += gap;
-            dl->AddText(F_Body, F_Body->FontSize * k, ImVec2(tx, cy - F_Body->FontSize * k * 0.5f), A(RGBA(255, 255, 255, 0.22f)), "|");
-            tx += sepW + gap;
-        }
-        ImVec2 ts = size(segs[i]);
-        ImVec2 tp(tx, cy - ts.y * 0.5f);
-        if (c.wmStyle == 2) dl->AddText(segs[i].f, segs[i].f->FontSize * k, ImVec2(tp.x + 1, tp.y + 1), A(RGBA(0, 0, 0, 0.7f)), segs[i].t.c_str());
-        dl->AddText(segs[i].f, segs[i].f->FontSize * k, tp, A(segs[i].col), segs[i].t.c_str());
-        tx += ts.x;
-    }
-    if (graphW > 0) {
-        if (!segs.empty()) tx += gap;
-        for (int i = 0; i < 60; ++i) {
-            float ms = graph[(gi + i) % 60] * 1000.f, bh = std::clamp(ms / 40.f, 0.04f, 1.f) * h * 0.55f, bx = tx + i * graphW / 60;
-            dl->AddRectFilled(ImVec2(bx, cy + h * 0.275f - bh), ImVec2(bx + graphW / 60, cy + h * 0.275f), A(ms > 34.f ? RGBA(255, 120, 120) : Accent(0.8f)));
-        }
-    }
-    dl->PopClipRect();
-    g_alpha = sa;
-}
-
 // ------------------------------------------------------------------ hitboxes
 void DrawEsp(ImDrawList* dl, ImVec2 disp) {
     static float espAnim = 0;
@@ -875,7 +787,7 @@ const TabDef kTabs[] = {
     {"Ресурсы", "Монеты и открытие предметов", IC_COIN},
     {"Интерфейс", "Новый вид главного меню и ESC-меню", IC_LAYOUT},
     {"Тема", "Темы, цвета, окно, элементы, блюр и порядок вкладок", IC_PALETTE},
-    {"Клиент", "Клавиша, водяной знак, панель и радар", IC_GEAR},
+    {"Клиент", "Клавиша, панель и радар", IC_GEAR},
     {"Конфиги", "Сохранение, сравнение, импорт и экспорт", IC_FOLDER},
     {"Уведомления", "Вид, цвета, категории и история", IC_BELL},
     {"Кейбинды", "Действия и функции на клавишах", IC_KEYS},
@@ -886,8 +798,9 @@ const TabDef kTabs[] = {
     {"Время", "Перемотка забега назад", IC_CLOCK},
     {"Автоматика", "Правила «если… то…»: клиент реагирует сам", IC_BOLT},
     {"Статистика", "Журнал забегов и графики опасности", IC_CHART},
+    {"Водяной знак", "Вид, состав, цвета, анимации и место", IC_BADGE},
 };
-const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15;
+const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16;
 // The tabs that are shown, in the user's order. The one with these settings cannot be hidden.
 const std::vector<int>& TabList() {
     static std::vector<int> v;
@@ -1078,28 +991,8 @@ void TabClient() {
         ChoiceRow("key", "Клавиша меню", &c.menuKey, names, kMenuKeyCount);
     }
     SectionLabel("ВОДЯНОЙ ЗНАК");
-    ToggleRow("wm", "Водяной знак", "Капсула с названием и информацией поверх игры", &c.watermark);
-    if (c.watermark) {
-        SegRow("wpos", "Положение", &c.wmPos, {"Верх", "Верх-лево", "Верх-право", "Низ-лево", "Низ", "Низ-право"});
-        SegRow("wsty", "Стиль", &c.wmStyle, {"Капсула", "Плашка", "Только текст"});
-        ToggleRow("wnm", "Название", nullptr, &c.wmName, true);
-        if (c.wmName) TextRow("wtx", "Текст названия", &c.wmText, "ZenClient");
-        ToggleRow("wfp", "FPS", nullptr, &c.wmFps, true);
-        ToggleRow("wfm", "Время кадра", nullptr, &c.wmFrame, true);
-        ToggleRow("wgr", "График плавности", nullptr, &c.wmGraph, true);
-        ToggleRow("wti", "Время", nullptr, &c.wmTime, true);
-        ToggleRow("wco", "Монеты", nullptr, &c.wmCoins, true);
-        ToggleRow("wdy", "Счётчик дней (в игре)", nullptr, &c.wmDay, true);
-        ToggleRow("wst", "Где вы (меню / игра)", nullptr, &c.wmStatus, true);
-        ToggleRow("wdt", "Зелёный индикатор", nullptr, &c.wmDot, true);
-        ToggleRow("wbo", "Тонкая рамка", nullptr, &c.wmBorder, true);
-        ToggleRow("wta", "Название цветом акцента", nullptr, &c.wmTextAccent, true);
-        ColorRow("wbg", "Цвет фона", c.wmBgCol);
-        SliderRow("wox", "Сдвиг по горизонтали", &c.wmOffX, -900.f, 900.f, "%.0f px");
-        SliderRow("woy", "Сдвиг по вертикали", &c.wmOffY, -500.f, 500.f, "%.0f px");
-        SliderRow("wsc", "Размер", &c.wmScale, 0.6f, 2.f, "x%.2f");
-        PctRow("wal", "Непрозрачность фона", &c.wmAlpha, 0.2f, 1.f);
-    }
+    ToggleRow("wm", "Водяной знак", "Название и информация поверх игры", &c.watermark);
+    if (Button("wmgo", "Настроить водяной знак", ImVec2(230 * S, 36 * S), false, F_Body)) { c.menuHide &= ~(1 << kTabWm); c.tab = kTabWm; ConfigMarkDirty(); }
     SectionLabel("ИНФОРМАЦИОННАЯ ПАНЕЛЬ");
     ToggleRow("hud", "Панель в углу экрана", "День, ближайший враг, предметы и включённые функции. Видна в игре и при открытом меню", &c.hudOn);
     if (c.hudOn) {
@@ -1149,6 +1042,7 @@ void TabClient() {
 #include "ui_items.inl"
 #include "ui_theme.inl"
 #include "ui_world.inl"
+#include "ui_wm.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1169,6 +1063,7 @@ void DrawTab(int i) {
     case kTabTime: TabTime(); break;
     case kTabAuto: TabAuto(); break;
     case kTabStats: TabStats(); break;
+    case kTabWm: TabWatermark(); break;
     }
 }
 

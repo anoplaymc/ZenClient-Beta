@@ -276,7 +276,17 @@ Entry g_entries[] = {
     {"wm_text_accent", 'b', &g_cfg.wmTextAccent},
     COL3("wm_bg", g_cfg.wmBgCol),
     {"wm_off_x", 'f', &g_cfg.wmOffX, -900.f, 900.f},
-    {"wm_off_y", 'f', &g_cfg.wmOffY, -500.f, 500.f},
+    {"wm_off_y", 'f', &g_cfg.wmOffY, -600.f, 600.f},
+    {"wm_note", 's', &g_cfg.wmNote}, {"wm_order", 's', &g_cfg.wmOrder}, {"wm_note_on", 'b', &g_cfg.wmNoteOn}, {"wm_date", 'b', &g_cfg.wmDate}, {"wm_run", 'b', &g_cfg.wmRun},
+    {"wm_enemy", 'b', &g_cfg.wmEnemy}, {"wm_mods", 'b', &g_cfg.wmMods}, {"wm_version", 'b', &g_cfg.wmVersion}, {"wm_time_fmt", 'i', &g_cfg.wmTimeFmt, 0, 2},
+    {"wm_graph_kind", 'i', &g_cfg.wmGraphKind, 0, 1}, {"wm_graph_w", 'f', &g_cfg.wmGraphW, 30.f, 200.f}, {"wm_column", 'b', &g_cfg.wmColumn}, {"wm_rad_on", 'b', &g_cfg.wmRadOn},
+    {"wm_upper", 'b', &g_cfg.wmUpper}, {"wm_outline", 'b', &g_cfg.wmOutline}, {"wm_pulse", 'b', &g_cfg.wmPulse}, {"wm_height", 'f', &g_cfg.wmHeight, 22.f, 64.f}, {"wm_pad", 'f', &g_cfg.wmPad, 4.f, 40.f},
+    {"wm_gap", 'f', &g_cfg.wmGap, 2.f, 30.f}, {"wm_rad", 'f', &g_cfg.wmRad, 0.f, 32.f}, {"wm_text_k", 'f', &g_cfg.wmTextK, 0.6f, 1.6f}, {"wm_space", 'f', &g_cfg.wmSpace, 0.f, 8.f},
+    {"wm_font", 'i', &g_cfg.wmFont, 0, 3}, {"wm_sep", 'i', &g_cfg.wmSep, 0, 4}, {"wm_line", 'i', &g_cfg.wmLine, 0, 4}, {"wm_icon", 'i', &g_cfg.wmIcon, 0, 10}, {"wm_fill", 'i', &g_cfg.wmFill, 0, 2},
+    COL3("wm_fill_col", g_cfg.wmFillCol), {"wm_opacity", 'f', &g_cfg.wmOpacity, 0.1f, 1.f}, {"wm_col_on", 'b', &g_cfg.wmColOn},
+    COL3("wm_col_name", g_cfg.wmNameCol), COL3("wm_col_text", g_cfg.wmTextCol), COL3("wm_col_sep", g_cfg.wmSepCol), COL3("wm_col_dot", g_cfg.wmDotCol), COL3("wm_col_edge", g_cfg.wmEdgeCol), COL3("wm_col_glow", g_cfg.wmGlowCol),
+    {"wm_fx", 'i', &g_cfg.wmFx, 0, 6}, {"wm_fx_all", 'b', &g_cfg.wmFxAll}, {"wm_fx_speed", 'f', &g_cfg.wmFxSpeed, 0.2f, 4.f}, {"wm_edge", 'i', &g_cfg.wmEdge, 0, 3}, {"wm_edge_w", 'f', &g_cfg.wmEdgeW, 1.f, 5.f},
+    {"wm_edge_a", 'f', &g_cfg.wmEdgeA, 0.f, 1.f}, {"wm_glow", 'f', &g_cfg.wmGlow, 0.f, 1.f}, {"wm_shadow", 'f', &g_cfg.wmShadow, 0.f, 1.f}, {"wm_show", 'i', &g_cfg.wmShow, 0, 3}, {"wm_enter", 'i', &g_cfg.wmEnter, 0, 1},
     {"hud_on", 'b', &g_cfg.hudOn},
     {"hud_pos", 'i', &g_cfg.hudPos, 0, 3},
     {"hud_scale", 'f', &g_cfg.hudScale, 0.7f, 1.8f},
@@ -301,7 +311,7 @@ Entry g_entries[] = {
     {"menu_decor", 'i', &g_cfg.menuDecor, 0, 5},
     {"menu_decor_k", 'f', &g_cfg.menuDecorK, 0.2f, 2.f},
     {"menu_side_right", 'b', &g_cfg.menuSideRight},
-    {"menu_hide", 'i', &g_cfg.menuHide, 0, 65535},
+    {"menu_hide", 'i', &g_cfg.menuHide, 0, 131071},
     {"menu_order", 's', &g_cfg.menuOrder},
     {"menu_font", 'i', &g_cfg.menuFont, 0, 6},
     {"menu_row", 'f', &g_cfg.menuRow, 0.85f, 1.4f},
@@ -439,7 +449,7 @@ static void ConfigSanitize(Config& c) {
     if (!(c.animSpeed >= 0.25f && c.animSpeed <= 3.f)) c.animSpeed = 1.f;
     if (!(c.fbStrength >= 0.1f && c.fbStrength <= 3.f)) c.fbStrength = 1.f;
     for (float& x : c.accent) if (!(x >= 0 && x <= 1)) x = 0.5f;
-    if (c.tab < 0 || c.tab > 15) c.tab = 0;
+    if (c.tab < 0 || c.tab > 16) c.tab = 0;
     if (c.autoRules.size() > 600) c.autoRules.clear();
     if (c.menuStyle == 1) c.menuStyle = 0;             // the list is gone
     for (auto& e : g_entries) {
@@ -465,7 +475,7 @@ static void ConfigSanitize(Config& c) {
         clampf(c.menuScale, 0.7f, 1.5f); clampf(c.menuW, 640.f, 1300.f); clampf(c.menuH, 440.f, 950.f);
         clampf(c.menuSide, 150.f, 300.f); clampf(c.menuRadius, 0.f, 32.f); clampf(c.menuDim, 0.f, 0.9f);
         for (float& x : c.menuBg) clampf(x, 0.f, 1.f);
-        clampi(c.menuAnim, 0, 3); clampi(c.menuKey, 0, 8); clampi(c.wmPos, 0, 5); clampi(c.wmStyle, 0, 2);
+        clampi(c.menuAnim, 0, 3); clampi(c.menuKey, 0, 8); clampi(c.wmPos, 0, 5); clampi(c.wmStyle, 0, 4);
         clampf(c.wmScale, 0.6f, 2.f); clampf(c.wmAlpha, 0.2f, 1.f); clampi(c.espBox, 0, 4);
         for (float& x : c.espNpcCol) clampf(x, 0.f, 1.f);
         for (float& x : c.espItemCol) clampf(x, 0.f, 1.f);
@@ -836,7 +846,7 @@ static std::string SettingLabel(const std::string& key) {
         {"pvp_grab", "захват вблизи"}, {"pvp_heal", "лечение за убийство"}, {"pvp_fx", "эффекты попаданий"}, {"wm_pos", "место"}, {"wm_style", "стиль"}, {"wm_name", "название"}, {"wm_fps", "FPS"}, {"wm_time", "время"}, {"wm_coins", "монеты"},
         {"wm_status", "статус"}, {"wm_dot", "индикатор"}, {"wm_day", "день"}, {"wm_text", "текст"}, {"wm_scale", "размер"}, {"wm_alpha", "непрозрачность"},
         {"wm_frame", "время кадра"}, {"wm_graph", "график"}, {"wm_border", "рамка"}, {"wm_text_accent", "название акцентом"}, {"wm_bg", "цвет фона"},
-        {"wm_off_x", "сдвиг по горизонтали"}, {"wm_off_y", "сдвиг по вертикали"}, {"esp_box", "тип рамки"}, {"esp_npc", "цвет NPC"},
+        {"wm_note", "свой текст"}, {"wm_order", "порядок строк"}, {"wm_note_on", "показывать свой текст"}, {"wm_date", "дата"}, {"wm_run", "время забега"}, {"wm_enemy", "ближайший враг"}, {"wm_mods", "число функций"}, {"wm_version", "версия"}, {"wm_time_fmt", "вид времени"}, {"wm_graph_kind", "вид графика"}, {"wm_graph_w", "ширина графика"}, {"wm_column", "столбиком"}, {"wm_rad_on", "своё скругление"}, {"wm_rad", "скругление"}, {"wm_upper", "заглавные буквы"}, {"wm_outline", "обводка текста"}, {"wm_pulse", "пульсация значка"}, {"wm_height", "высота"}, {"wm_pad", "поля"}, {"wm_gap", "расстояние между строками"}, {"wm_text_k", "размер текста"}, {"wm_space", "расстояние между буквами"}, {"wm_font", "начертание"}, {"wm_sep", "разделитель"}, {"wm_line", "полоска"}, {"wm_icon", "значок"}, {"wm_fill", "заливка"}, {"wm_fill_col", "второй цвет фона"}, {"wm_opacity", "непрозрачность знака"}, {"wm_col_on", "свои цвета"}, {"wm_col_name", "цвет названия"}, {"wm_col_text", "цвет текста"}, {"wm_col_sep", "цвет разделителей"}, {"wm_col_dot", "цвет значка"}, {"wm_col_edge", "цвет рамки"}, {"wm_col_glow", "цвет свечения"}, {"wm_fx", "анимация текста"}, {"wm_fx_all", "анимация на всех строках"}, {"wm_fx_speed", "скорость анимаций"}, {"wm_edge", "вид рамки"}, {"wm_edge_w", "толщина рамки"}, {"wm_edge_a", "заметность рамки"}, {"wm_glow", "свечение"}, {"wm_shadow", "тень"}, {"wm_show", "когда показывать"}, {"wm_enter", "появление"}, {"wm_off_x", "сдвиг по горизонтали"}, {"wm_off_y", "сдвиг по вертикали"}, {"esp_box", "тип рамки"}, {"esp_npc", "цвет NPC"},
         {"esp_item_accent", "предметы акцентом"}, {"esp_item", "цвет предметов"}, {"esp_thick", "толщина линий"}, {"esp_fill", "заливка"},
         {"esp_label_scale", "размер подписей"}, {"esp_max_dist", "дальность для предметов"}, {"esp_dist", "расстояние в подписи"}, {"esp_tracers", "линии к объектам"},
         {"esp_npc_mask", "какие NPC видны"}, {"esp_npc_dist", "дальность для NPC"}, {"esp_near", "краснеют вблизи"}, {"esp_label_style", "стиль подписей"},

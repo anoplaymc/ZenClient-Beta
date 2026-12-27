@@ -151,12 +151,12 @@ int main(int argc, char** argv) {
     }
     {   // 3.0: folded and hidden tabs, "reset the look" keeps everything else
         Config keep = g_cfg;
-        g_cfg.menuHide = 65535; g_cfg.menuStyle = 1; g_cfg.autoRules = "1,0,2,5.00,3;"; g_cfg.rewindSpeed = 99; g_cfg.senseDist = -3; g_cfg.binds[BA_Rewind] = 'Z'; g_cfg.menuOrder = "3,1"; g_cfg.blurTint = 7; g_cfg.menuCardRadius = -4;
+        g_cfg.menuHide = 131071; g_cfg.menuStyle = 1; g_cfg.autoRules = "1,0,2,5.00,3;"; g_cfg.rewindSpeed = 99; g_cfg.wmStyle = 9; g_cfg.wmFx = -4; g_cfg.wmHeight = 900; g_cfg.wmOrder = "3,1"; g_cfg.wmNote = "{fps} | \"к/с\""; g_cfg.wmGlowCol[1] = 0.25f; g_cfg.wmEdge = 2; g_cfg.senseDist = -3; g_cfg.binds[BA_Rewind] = 'Z'; g_cfg.menuOrder = "3,1"; g_cfg.blurTint = 7; g_cfg.menuCardRadius = -4;
         std::string js = ConfigToJson(""), e; CHECK(ConfigFromJson(js, nullptr, &e));
-        CHECK(g_cfg.menuStyle == 0 && g_cfg.autoRules == "1,0,2,5.00,3;" && g_cfg.rewindSpeed == 8.f && g_cfg.senseDist == 5.f);     // 1 was the list
+        CHECK(g_cfg.menuStyle == 0 && g_cfg.autoRules == "1,0,2,5.00,3;" && g_cfg.rewindSpeed == 8.f && g_cfg.wmStyle == 4 && g_cfg.wmFx == 0 && g_cfg.wmHeight == 64.f && g_cfg.wmOrder == "3,1" && g_cfg.wmNote.find("{fps}") == 0 && g_cfg.wmGlowCol[1] == 0.25f && g_cfg.wmEdge == 2 && g_cfg.senseDist == 5.f);     // 1 was the list
         { std::string old = js; size_t p = old.find("\"menu_order\""); old.insert(p, "\"menu_fold\": 5, \"menu_col_w\": 400, \"granny_model\": \"cook\", "); CHECK(ConfigFromJson(old, nullptr, &e) && ConfigToJson("").find("menu_fold") == std::string::npos && ConfigToJson("").find("granny_model") == std::string::npos); }   // settings of older versions
-        CHECK(g_cfg.menuHide == 65535 && g_cfg.menuOrder == "3,1" && g_cfg.blurTint == 1.f && g_cfg.menuCardRadius == 0.f);
-        Config t; CHECK(ThemeBuiltinConfig(12, t) && t.menuOrder == "3,1" && t.menuHide == 65535 && t.blurHud);   // a theme does not touch the tabs
+        CHECK(g_cfg.menuHide == 131071 && g_cfg.menuOrder == "3,1" && g_cfg.blurTint == 1.f && g_cfg.menuCardRadius == 0.f);
+        Config t; CHECK(ThemeBuiltinConfig(12, t) && t.menuOrder == "3,1" && t.menuHide == 131071 && t.blurHud);   // a theme does not touch the tabs
         g_cfg.god = true; g_cfg.menuKey = VK_F7; g_cfg.cuiLayout = 3;
         size_t undo = ThemeUndoCount(); ThemeResetWindow();
         CHECK(g_cfg.god && g_cfg.menuKey == VK_F7 && g_cfg.cuiLayout == 3 && g_cfg.menuHide == 0 && g_cfg.menuOrder.empty() && g_cfg.blurTint == Config().blurTint && ThemeUndoCount() >= undo);
