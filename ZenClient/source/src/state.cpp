@@ -61,6 +61,9 @@ const BindInfo kBinds[BA_Count] = {
     {"bind_radar", "Радар", nullptr, &Config::radarOn},
     {"bind_hud", "Информационная панель", nullptr, &Config::hudOn},
     {"bind_clean", "Чистый экран", nullptr, &Config::cleanScreen},
+    {"bind_rewind", "Перемотка назад", "Держите клавишу, чтобы вернуться по своему пути", nullptr},
+    {"bind_mark", "Поставить метку", "Запоминает место, где вы стоите", nullptr},
+    {"bind_return", "К последней метке", "Мгновенно возвращает на последнюю метку", nullptr},
 };
 
 bool KeyBindable(int vk) {
@@ -298,7 +301,7 @@ Entry g_entries[] = {
     {"menu_decor", 'i', &g_cfg.menuDecor, 0, 5},
     {"menu_decor_k", 'f', &g_cfg.menuDecorK, 0.2f, 2.f},
     {"menu_side_right", 'b', &g_cfg.menuSideRight},
-    {"menu_hide", 'i', &g_cfg.menuHide, 0, 8191},
+    {"menu_hide", 'i', &g_cfg.menuHide, 0, 65535},
     {"menu_order", 's', &g_cfg.menuOrder},
     {"menu_font", 'i', &g_cfg.menuFont, 0, 6},
     {"menu_row", 'f', &g_cfg.menuRow, 0.85f, 1.4f},
@@ -344,10 +347,14 @@ Entry g_entries[] = {
     {"pvp_grab", 'b', &g_cfg.pvpGrab},
     {"pvp_heal", 'b', &g_cfg.pvpHeal},
     {"pvp_fx", 'b', &g_cfg.pvpFx},
-    {"granny_model", 's', &g_cfg.grannyModel},
-    {"granny_bright", 'f', &g_cfg.grannyBright, 0.3f, 3.f},
-    {"granny_turn", 'i', &g_cfg.grannyTurn, 0, 3},
-    {"granny_up", 'i', &g_cfg.grannyUp, 0, 1},
+    {"world_log", 'b', &g_cfg.worldLog},
+    {"rewind_speed", 'f', &g_cfg.rewindSpeed, 1.f, 8.f},
+    {"rewind_foes", 'b', &g_cfg.rewindFoes},
+    {"auto_on", 'b', &g_cfg.autoOn},
+    {"auto_rules", 's', &g_cfg.autoRules},
+    {"auto_slow", 'f', &g_cfg.autoSlow, 0.1f, 0.9f},
+    {"sense_on", 'b', &g_cfg.senseOn},
+    {"sense_dist", 'f', &g_cfg.senseDist, 5.f, 40.f},
     // hitboxes
     {"esp_npc_mask", 'i', &g_cfg.espNpcMask},
     {"esp_npc_dist", 'f', &g_cfg.espNpcDist, 5.f, 300.f},
@@ -374,7 +381,7 @@ Entry g_entries[] = {
 #define BIND(k, a) {"bind_" k, 'i', &g_cfg.binds[a], 0, 254}
     BIND("restart", BA_Restart), BIND("pause", BA_Pause), BIND("to_menu", BA_ToMenu), BIND("god", BA_God), BIND("invisible", BA_Invisible),
     BIND("freeze", BA_Freeze), BIND("fly", BA_Fly), BIND("noclip", BA_Noclip), BIND("speed", BA_Speed), BIND("fov", BA_Fov), BIND("time", BA_Time),
-    BIND("full_bright", BA_FullBright), BIND("hitboxes", BA_Hitboxes), BIND("radar", BA_Radar), BIND("hud", BA_Hud), BIND("clean", BA_Clean),
+    BIND("full_bright", BA_FullBright), BIND("hitboxes", BA_Hitboxes), BIND("radar", BA_Radar), BIND("hud", BA_Hud), BIND("clean", BA_Clean), BIND("rewind", BA_Rewind), BIND("mark", BA_Mark), BIND("return", BA_Return),
 #undef BIND
     {"bind_confirm", 'b', &g_cfg.bindConfirm},
     {"bind_toast", 'b', &g_cfg.bindToast},
@@ -432,9 +439,9 @@ static void ConfigSanitize(Config& c) {
     if (!(c.animSpeed >= 0.25f && c.animSpeed <= 3.f)) c.animSpeed = 1.f;
     if (!(c.fbStrength >= 0.1f && c.fbStrength <= 3.f)) c.fbStrength = 1.f;
     for (float& x : c.accent) if (!(x >= 0 && x <= 1)) x = 0.5f;
-    if (c.tab < 0 || c.tab > 12) c.tab = 0;
+    if (c.tab < 0 || c.tab > 15) c.tab = 0;
+    if (c.autoRules.size() > 600) c.autoRules.clear();
     if (c.menuStyle == 1) c.menuStyle = 0;             // the list is gone
-    if (c.grannyModel.size() > 300) c.grannyModel.clear();
     for (auto& e : g_entries) {
         if (!(e.lo < e.hi)) continue;
         if (e.type == 'f') { float& v = *static_cast<float*>(In(c, e)); v = v == v ? std::clamp(v, e.lo, e.hi) : e.lo; }
@@ -812,7 +819,7 @@ static std::string SettingLabel(const std::string& key) {
         {"hud_on", "Информационная панель"}, {"radar_on", "Радар"}, {"accent", "Акцентный цвет"}};
     if (auto it = exact.find(key); it != exact.end()) return it->second;
     static const std::pair<const char*, const char*> prefix[] = {{"cui_", "Интерфейс"}, {"accent_", "Акцент"}, {"menu_", "Меню"}, {"wm_", "Водяной знак"},
-        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"granny_", "Моделька Бабки"}, {"blur_", "Блюр"}};
+        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}};
     static const std::map<std::string, const char*> names = {
         {"menu_w", "ширина"}, {"menu_h", "высота"}, {"menu_side", "ширина боковой панели"}, {"menu_radius", "скругление"}, {"menu_dim", "затемнение игры"},
         {"menu_bg", "цвет фона"}, {"menu_anim", "анимация открытия"}, {"menu_status", "статус игры"}, {"menu_desc", "описания"}, {"menu_icons", "значки вкладок"},
@@ -824,7 +831,7 @@ static std::string SettingLabel(const std::string& key) {
         {"menu_switch", "вид переключателей"}, {"menu_slider", "вид ползунков"}, {"accent_rainbow", "радуга"}, {"accent_rainbow_speed", "скорость радуги"},
         {"blur_on", "включён"}, {"blur_power", "сила"}, {"blur_tint", "плотность стекла"}, {"blur_sat", "насыщенность"}, {"blur_menu", "окно ZenClient"}, {"blur_cui", "меню игры"},
         {"blur_toast", "уведомления"}, {"blur_hud", "водяной знак, панель и радар"}, {"blur_back", "игра за меню"},
-        {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"granny_model", "модель"}, {"granny_bright", "яркость"}, {"granny_turn", "поворот"}, {"granny_up", "верх модели"}, {"pvp_mode", "выбранный режим"}, {"pvp_best_wave", "рекорд волн"}, {"pvp_best_kills", "рекорд на время"}, {"pvp_best_time", "рекорд выживания"}, {"pvp_level", "уровень врагов"}, {"pvp_rounds", "побед до конца"}, {"pvp_hp_mine", "ваше здоровье"},
+        {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"world_log", "вести карту и журнал"}, {"rewind_speed", "скорость"}, {"rewind_foes", "вместе с врагами"}, {"auto_on", "включена"}, {"auto_rules", "правила"}, {"auto_slow", "замедление"}, {"sense_on", "включено"}, {"sense_dist", "дальность"}, {"pvp_mode", "выбранный режим"}, {"pvp_best_wave", "рекорд волн"}, {"pvp_best_kills", "рекорд на время"}, {"pvp_best_time", "рекорд выживания"}, {"pvp_level", "уровень врагов"}, {"pvp_rounds", "побед до конца"}, {"pvp_hp_mine", "ваше здоровье"},
         {"pvp_hp_his", "здоровье врагов"}, {"pvp_dmg_mine", "ваш урон"}, {"pvp_dmg_his", "урон деда"}, {"pvp_respawn", "возвращение врагов"}, {"pvp_hunt", "враги ищут вас"},
         {"pvp_grab", "захват вблизи"}, {"pvp_heal", "лечение за убийство"}, {"pvp_fx", "эффекты попаданий"}, {"wm_pos", "место"}, {"wm_style", "стиль"}, {"wm_name", "название"}, {"wm_fps", "FPS"}, {"wm_time", "время"}, {"wm_coins", "монеты"},
         {"wm_status", "статус"}, {"wm_dot", "индикатор"}, {"wm_day", "день"}, {"wm_text", "текст"}, {"wm_scale", "размер"}, {"wm_alpha", "непрозрачность"},

@@ -89,11 +89,11 @@ void TabHome() {
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), A(CardCol()), CardR(1));
     dl->AddRect(p, ImVec2(p.x + w, p.y + h), A(Edge()), CardR(1));
     ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 8 * S));
-    InfoRow("Моделька Бабки", ModelName(c.grannyModel).c_str());
+    InfoRow("Автоматика", !c.autoOn ? "выключена" : c.autoRules.empty() ? "нет правил" : ("правил: " + std::to_string(world::RulesParse(c.autoRules).size())).c_str());
     InfoRow("Тема", c.theme.empty() ? "своя" : c.theme.c_str());
     InfoRow("Конфиг", c.profile.empty() ? "без имени" : c.profile.c_str());
     InfoRow("Версия", "ZenClient " ZEN_VERSION);
     ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h));
     ImGui::Dummy(ImVec2(w, RowGap()));
-    Note("Новое в 3.0.2: вкладка «Модели» с другой внешностью для Бабки и эта главная вкладка. Вид меню «Лист» убран.");
+    Note("Новое в 3.0.3: карта с телепортом, перемотка времени, автоматика, статистика забегов и «Чутьё» во вкладке «Визуал». Модельки убраны: из-за них игра закрывалась.");
 }

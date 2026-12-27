@@ -1,9 +1,9 @@
 // ZenClient - gameplay features. Everything here runs on the Unity main thread,
 // driven by hooks on per-frame Update methods.
 #include "features.hpp"
+#include <ctime>
 #include "unity.hpp"
 #include "log.hpp"
-#include "models.hpp"
 #include "MinHook.h"
 #include <windows.h>
 #include <cstdio>
@@ -104,6 +104,13 @@ bool g_cursorOverridden = false;
 struct NpcCache { uint32_t obj, agent, anim; std::vector<uint32_t> rends; uint32_t col; const char* label; int type; };
 struct ItemCache { uint32_t col; uint32_t go; std::string label; int cat; };
 std::vector<NpcCache> g_npcs;
+// What the rules of the "Автоматика" tab hold right now, next to the user's own switches (bits: world::Act).
+unsigned g_autoMask = 0;
+bool Held(int act) { return g_autoMask >> act & 1; }
+bool God() { return g_cfg.god || Held(world::WD_God); }
+bool Invis() { return g_cfg.invisible || Held(world::WD_Invisible); }
+bool Frozen() { return g_cfg.freezeEnemies || Held(world::WD_Freeze); }
+bool Fast() { return g_cfg.speed || Held(world::WD_Speed); }
 std::vector<ItemCache> g_items;
 bool g_frozenApplied = false;
 
@@ -397,14 +404,15 @@ void UpdateEsp(float dt) {
     const Config& c = g_cfg;
     static bool published = false;
     bool espNpc = c.hitboxes && c.hbNpc, espItems = c.hitboxes && c.hbItems;
-    bool hud = g_inGame && c.hudOn, radar = g_inGame && c.radarOn;
-    bool npcInfo = radar || (hud && c.hudEnemy), itemInfo = (radar && c.radarItems) || (hud && c.hudItems);
-    bool wantNpc = espNpc || npcInfo || c.freezeEnemies || g_frozenApplied, wantItems = espItems || itemInfo;
+    bool hud = g_inGame && c.hudOn, radar = g_inGame && (c.radarOn || c.senseOn);
+    bool npcInfo = radar || (hud && c.hudEnemy), itemInfo = (g_inGame && c.radarOn && c.radarItems) || (hud && c.hudItems);
+    bool wantNpc = espNpc || npcInfo || Frozen() || g_frozenApplied || g_inGame, wantItems = espItems || itemInfo || (g_inGame && g_menuOpen && c.tab == world::kWorldTab);
     bool show = espNpc || espItems || hud || radar;
     if (!show && !wantNpc && !published) { g_espTimer = 0; return; }
     g_espTimer -= dt;
     if (g_espTimer <= 0) {
-        g_espTimer = 1.0f;
+        // the search costs time: when only the map and the rules need the enemies, a known list is renewed less often
+        g_espTimer = show || Frozen() || g_frozenApplied || wantItems || g_npcs.empty() ? 1.0f : 3.0f;
         if (wantNpc) RefreshNpcs();
         if (wantItems) RefreshItems();
     }
@@ -472,7 +480,7 @@ void UpdateEsp(float dt) {
                 float d = U::Len(b.center - cp);
                 bool shown = c.espCatMask >> it.cat & 1;
                 if (d <= c.espMaxDist) ++itemCount;
-                if (radar && c.radarItems && shown && d <= c.radarRange * 1.5f) dot(b.center, false, it.cat, d);
+                if (c.radarOn && radar && c.radarItems && shown && d <= c.radarRange * 1.5f) dot(b.center, false, it.cat, d);
                 if (!espItems || !shown || d > c.espMaxDist) continue;
                 EspEntry e{};
                 if (!Project(cam, b, e.pts, sw, sh)) continue;
@@ -496,7 +504,7 @@ void UpdateEsp(float dt) {
 }
 
 void UpdateGodUpkeep(float dt) {
-    bool need = g_cfg.god || g_devSeeTime > 0;
+    bool need = God() || g_devSeeTime > 0;
     if (!need) return;
     g_catcherTimer -= dt;
     if (g_catcherTimer <= 0) {
@@ -517,7 +525,7 @@ void UpdateGodUpkeep(float dt) {
                 Il2CppObject* v = il2::At<Il2CppObject*>(o, c.offVision);
                 if (v) il2::At<bool>(v, 0x39) = true;
             }
-            if (g_cfg.god && c.offCaught >= 0 && il2::At<bool>(o, c.offCaught)) {
+            if (God() && c.offCaught >= 0 && il2::At<bool>(o, c.offCaught)) {
                 il2::At<bool>(o, c.offCaught) = false;
                 if (c.offAgent >= 0) U::AgentStop(il2::At<Il2CppObject*>(o, c.offAgent), false);
             }
@@ -527,7 +535,7 @@ void UpdateGodUpkeep(float dt) {
 }
 
 void UpdateFreeze() {
-    bool want = g_cfg.freezeEnemies;
+    bool want = Frozen();
     g_freezeGroup.Set(want);
     if (want || g_frozenApplied) {
         for (auto& n : g_npcs) {
@@ -566,8 +574,10 @@ void UpdateView() {
     } else if (g_fovApplied) RestoreFov();
     // time speed; a paused game (timeScale 0) is left alone
     float cur = U::TimeScale();
-    if (g_cfg.timeOn) {
-        if (cur > 0.0001f && std::fabs(cur - g_cfg.timeScale) > 1e-4f) { U::SetTimeScale(g_cfg.timeScale); g_timeApplied = g_cfg.timeScale; }
+    const bool slow = Held(world::WD_Slow);
+    if (g_cfg.timeOn || slow) {
+        float to = !slow ? g_cfg.timeScale : g_cfg.timeOn ? std::min(g_cfg.timeScale, g_cfg.autoSlow) : g_cfg.autoSlow;
+        if (cur > 0.0001f && std::fabs(cur - to) > 1e-4f) { U::SetTimeScale(to); g_timeApplied = to; }
     } else if (g_timeApplied >= 0.f) {
         if (cur > 0.0001f) U::SetTimeScale(1.f);
         g_timeApplied = -1.f;
@@ -1062,7 +1072,7 @@ void Watch(int frame) {
 #include "features_pvp.inl"
 #include "items.hpp"
 #include "features_items.inl"
-#include "features_models.inl"
+#include "features_world.inl"
 
 // ---------------------------------------------------------------- dev commands
 void DevLog(const char* what) { LOG("dev: %s", what); }
@@ -1261,14 +1271,13 @@ void MainTick() {
     pz::Watch(frame);
     pvp::Tick(dt);
     items::Tick(dt);
-    mdl::Tick(dt);
 
     g_sceneTimer -= dt;
     if (g_sceneTimer <= 0) { g_sceneTimer = 0.5f; TrackScene(); }
 
-    g_godGroup.Set(g_cfg.god);
-    g_invisGroup.Set(g_cfg.invisible);
-    g_fallGroup.Set(g_cfg.god || g_cfg.fly || g_cfg.noclip);
+    g_godGroup.Set(God());
+    g_invisGroup.Set(Invis());
+    g_fallGroup.Set(God() || g_cfg.fly || g_cfg.noclip);
 
     if (!g_unlockInit) {
         g_unlockInit = true;
@@ -1285,6 +1294,7 @@ void MainTick() {
 
     UpdateCursor();
     UpdateEsp(dt);
+    wr::Tick(dt);
     UpdateFreeze();
     UpdateGodUpkeep(dt);
     UpdateCustomUi(dt);
@@ -1357,7 +1367,7 @@ bool g_fpsSpeedScaled = false;
 using AxisFn = float (*)(Il2CppString*, const MethodInfo*);
 AxisFn o_GetAxis = nullptr, o_GetAxisRaw = nullptr;
 void ScaleSpeedOnce() {
-    if (!g_fpsInUpdate || g_fpsSpeedScaled || !g_cfg.speed || off_moveSpeed < 0) return;
+    if (!g_fpsInUpdate || g_fpsSpeedScaled || !Fast() || off_moveSpeed < 0) return;
     il2::At<float>(g_fpsInUpdate, off_moveSpeed) *= g_cfg.speedMul;
     g_fpsSpeedScaled = true;
 }
@@ -1439,6 +1449,7 @@ void hk_MainMenuUpdate(Il2CppObject* self, const MethodInfo* mi) {
 }
 void hk_MobileFPSUpdate(Il2CppObject* self, const MethodInfo* mi) {
     MainTick();
+    wr::Moved(self);
     if (g_menuOpen || g_disclaimerOpen) return;  // freeze look/move while the ZenClient menu is open
     Il2CppObject* tr = U::TransformOf(self);
     V3 p0 = U::Pos(tr);
@@ -1544,11 +1555,10 @@ void ActionGame(int act) {
 
 void ActionPvp(bool start) { PostMain([start] { if (start) pvp::Start(false); else pvp::Leave(); }); }
 
+void ActionWorld(int act, float x, float y, float z, const std::string& name) { PostMain([=] { wr::Do(act, x, y, z, name); }); }
+void ActionRules(const std::vector<world::Rule>& r) { PostMain([r] { wr::brain.Set(r); g_autoMask = 0; }); }
 void ActionGiveItem(int i) { PostMain([i] { items::Give(i); }); }
 
-void ActionModel(const std::string& key, int turn, int up, float bright, bool again) {
-    PostMain([=] { mdl::Set({key, turn, up, bright}); if (again) mdl::Retry(); });
-}
 
 void DevPostRender(const std::string& cmd) { std::lock_guard<std::mutex> lk(g_devRenderMtx); g_devRender.push_back(cmd); }
 bool DevPopRender(std::string& out) {
@@ -1664,7 +1674,6 @@ bool FeaturesInit() {
     Hook(il2::Fn(k_PlayerStatus, "NormalDeath", 0), reinterpret_cast<void*>(&pvp::hk_NormalDeath), &pvp::o_NormalDeath);
     pvp::Init();
     items::Init();
-    mdl::Init();
     LOG("features init done (drivers ok=%d)", any ? 1 : 0);
     return any;
 }

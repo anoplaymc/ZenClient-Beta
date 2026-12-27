@@ -16,7 +16,8 @@ enum ToastCat { TC_General = 0, TC_Configs, TC_Themes, TC_Game, TC_Count };
 // Actions that can be bound to a key; kBinds (state.cpp) describes them in the same order.
 enum BindAct { BA_Restart = 0, BA_Pause, BA_ToMenu,             // actions of the game's pause menu
                BA_God, BA_Invisible, BA_Freeze, BA_Fly, BA_Noclip, BA_Speed, BA_Fov, BA_Time,
-               BA_FullBright, BA_Hitboxes, BA_Radar, BA_Hud, BA_Clean, BA_Count };
+               BA_FullBright, BA_Hitboxes, BA_Radar, BA_Hud, BA_Clean,
+               BA_Rewind, BA_Mark, BA_Return, BA_Count };
 
 struct Config {
     // Client
@@ -160,10 +161,12 @@ struct Config {
     bool pvpGrab = false;          // he can also grab the player up close
     bool pvpHeal = true;           // a won round restores the health
     bool pvpFx = true;             // red edges and the hit mark
-    // ---- another look for Granny
-    std::string grannyModel;       // "" her own, else a key of models.hpp
-    float grannyBright = 1.f;
-    int grannyTurn = 0, grannyUp = 0;            // files: quarter turns, 0 Y is up / 1 Z is up
+    // ---- map, rewind, rules, sense
+    bool worldLog = true;          // the map and the log of the runs are kept
+    float rewindSpeed = 3.f; bool rewindFoes = true;
+    bool autoOn = true; std::string autoRules;   // world::RulesText
+    float autoSlow = 0.4f;         // time speed of the rule "slow down"
+    bool senseOn = false; float senseDist = 15.f;
     // ---- watermark
     int wmPos = 0;                 // 0 top centre, 1 top left, 2 top right, 3 bottom left, 4 bottom centre, 5 bottom right
     int wmStyle = 0;               // 0 pill, 1 rectangle, 2 text only
@@ -309,9 +312,6 @@ struct Snapshot {
     int dayMax = 0;                     // last day (5, or 6 with the extra day)
     PvpSnap pvp;
     int held = -1;                      // item in the hands (kGameItems), only while the menu is open
-    int modelState = 0;                 // look of Granny: 0 off, 1 loading, 2 nobody to dress, 3 failed, 4 worn
-    int modelCount = 0;                 // how many of her wear it
-    std::string modelText;
     std::vector<UiElem> ui;
     std::vector<std::string> uiTexts;   // texts of the pause screen; "name\tvalue" = two columns
     bool uiLoading = false;

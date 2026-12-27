@@ -5,7 +5,6 @@
 #include "version.hpp"
 #include "log.hpp"
 #include "blur.hpp"
-#include "models.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_impl_dx11.h"
@@ -19,7 +18,6 @@
 #include <algorithm>
 #include <thread>
 #include <mutex>
-#include <d3d11.h>
 #include <deque>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -165,7 +163,7 @@ void TextWrapped(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const char* t, fl
 float WrappedHeight(ImFont* f, const char* t, float w) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, w, t).y; }
 
 // ------------------------------------------------------------------ icons (vector)
-enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MASK };
+enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART };
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     float th = 1.6f * S;
     switch (ic) {
@@ -260,10 +258,21 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
         dl->PathLineTo(ImVec2(c.x - r * 0.68f, c.y - r * 0.1f)); dl->PathLineTo(ImVec2(c.x - r * 0.68f, c.y + r * 0.85f)); dl->PathLineTo(ImVec2(c.x + r * 0.68f, c.y + r * 0.85f)); dl->PathLineTo(ImVec2(c.x + r * 0.68f, c.y - r * 0.1f));
         dl->PathStroke(col, 0, th);
         break;
-    case IC_MASK:
-        dl->PathLineTo(ImVec2(c.x - r * 0.8f, c.y - r * 0.75f)); dl->PathLineTo(ImVec2(c.x + r * 0.8f, c.y - r * 0.75f)); dl->PathLineTo(ImVec2(c.x + r * 0.72f, c.y + r * 0.2f)); dl->PathLineTo(ImVec2(c.x, c.y + r * 0.95f)); dl->PathLineTo(ImVec2(c.x - r * 0.72f, c.y + r * 0.2f));
-        dl->PathStroke(col, ImDrawFlags_Closed, th);
-        for (int i = -1; i <= 1; i += 2) dl->AddCircleFilled(ImVec2(c.x + i * r * 0.34f, c.y - r * 0.2f), r * 0.16f, col, 10);
+    case IC_MAP:
+        for (int i = 0; i < 3; ++i) { float x = c.x - r * 0.95f + i * r * 0.63f, s = i & 1 ? -1.f : 1.f; ImVec2 q[4] = {{x, c.y - r * (0.72f - 0.1f * s)}, {x + r * 0.63f, c.y - r * (0.72f + 0.1f * s)}, {x + r * 0.63f, c.y + r * (0.72f - 0.1f * s)}, {x, c.y + r * (0.72f + 0.1f * s)}}; dl->AddPolyline(q, 4, col, ImDrawFlags_Closed, th * 0.9f); }
+        break;
+    case IC_CLOCK:
+        dl->PathArcTo(c, r * 0.85f, -IM_PI * 0.75f, IM_PI * 0.95f, 24); dl->PathStroke(col, 0, th);
+        dl->AddTriangleFilled(ImVec2(c.x - r * 1.0f, c.y - r * 0.85f), ImVec2(c.x - r * 0.25f, c.y - r * 0.75f), ImVec2(c.x - r * 0.85f, c.y - r * 0.15f), col);
+        dl->AddLine(c, ImVec2(c.x, c.y - r * 0.48f), col, th); dl->AddLine(c, ImVec2(c.x + r * 0.36f, c.y + r * 0.2f), col, th);
+        break;
+    case IC_BOLT: {
+        ImVec2 q[6] = {{c.x + r * 0.2f, c.y - r}, {c.x - r * 0.6f, c.y + r * 0.15f}, {c.x - r * 0.05f, c.y + r * 0.15f}, {c.x - r * 0.2f, c.y + r}, {c.x + r * 0.6f, c.y - r * 0.2f}, {c.x + r * 0.05f, c.y - r * 0.2f}};
+        dl->AddPolyline(q, 6, col, ImDrawFlags_Closed, th);
+        break;
+    }
+    case IC_CHART:
+        for (int i = 0; i < 3; ++i) dl->AddRect(ImVec2(c.x - r * 0.9f + i * r * 0.65f, c.y + r * (0.1f - 0.45f * i)), ImVec2(c.x - r * 0.45f + i * r * 0.65f, c.y + r * 0.85f), col, 1 * S, 0, th);
         break;
     case IC_CROSS:
         dl->AddLine(ImVec2(c.x - r * 0.42f, c.y - r * 0.42f), ImVec2(c.x + r * 0.42f, c.y + r * 0.42f), col, th * 1.3f);
@@ -873,9 +882,12 @@ const TabDef kTabs[] = {
     {"Режимы", "Дуэли, волны, выживание и другие режимы", IC_TARGET},
     {"Предметы", "Любой предмет сразу в руки", IC_BOX},
     {"Главная", "Состояние игры, быстрые функции и разделы", IC_HOME},
-    {"Модели", "Другая внешность для Бабки", IC_MASK},
+    {"Карта", "Рисуется сама, а клик переносит на место", IC_MAP},
+    {"Время", "Перемотка забега назад", IC_CLOCK},
+    {"Автоматика", "Правила «если… то…»: клиент реагирует сам", IC_BOLT},
+    {"Статистика", "Журнал забегов и графики опасности", IC_CHART},
 };
-const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabModels = 12;
+const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15;
 // The tabs that are shown, in the user's order. The one with these settings cannot be hidden.
 const std::vector<int>& TabList() {
     static std::vector<int> v;
@@ -902,6 +914,12 @@ void TabVisuals() {
     if (BeginExpand("##fbsub", g_cfg.fullBright, 40 * S + 62 * S + 8 * S)) {
         ToggleRow("fbf", "Убрать туман", nullptr, &g_cfg.fbNoFog, true);
         SliderRow("fbs", "Яркость", &g_cfg.fbStrength, 0.3f, 2.f, "x%.2f");
+        EndExpand();
+    }
+    SectionLabel("ЧУТЬЁ");
+    ToggleRow("sns", "Чувствовать врагов", "Дуга вокруг центра экрана показывает, с какой стороны враг: ближе — толще и краснее", &g_cfg.senseOn);
+    if (BeginExpand("##snssub", g_cfg.senseOn, 62 * S)) {
+        SliderRow("snd", "Дальность", &g_cfg.senseDist, 5.f, 40.f, "%.0f м");
         EndExpand();
     }
     SectionLabel("ХИТБОКСЫ");
@@ -1130,7 +1148,7 @@ void TabClient() {
 #include "items.hpp"
 #include "ui_items.inl"
 #include "ui_theme.inl"
-#include "ui_models.inl"
+#include "ui_world.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1147,7 +1165,10 @@ void DrawTab(int i) {
     case kTabPvp: TabModes(); break;
     case kTabItems: TabItems(); break;
     case kTabHome: TabHome(); break;
-    case kTabModels: TabModels(); break;
+    case kTabMap: TabMap(); break;
+    case kTabTime: TabTime(); break;
+    case kTabAuto: TabAuto(); break;
+    case kTabStats: TabStats(); break;
     }
 }
 
@@ -1277,7 +1298,7 @@ void DrawMenu(ImVec2 disp) {
     // the rows shrink when the window is too low for all tabs
     float ty0 = a.y + 96 * S, tabGap = 4 * S;
     float room = b.y - ty0 - (g_cfg.menuStatus ? 52 : 16) * S;
-    float th = std::clamp(room / tabN - tabGap, 22 * S, 44 * S);
+    float th = std::clamp(room / tabN - tabGap, 18 * S, 44 * S);
     if (th < 30 * S) tabGap = std::max(0.f, room / tabN - th);
     g_tabAnim = Approach(g_tabAnim, (float)tabAt, 16.f);
     float iy = ty0 + g_tabAnim * (th + tabGap);
@@ -1503,7 +1524,7 @@ bool UiPauseActive() {
     return pause && !g_open && !g_disclaimerOpen;
 }
 
-bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && g_cfg.tab == kTabKeys; }
+bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabTime); }
 void UiCancelKey() { g_bindCapture = -1; }
 bool UiKeyUsed(int vk) { return BindOwner(vk) >= 0; }
 void UiKeyDown(int vk) {
@@ -1539,7 +1560,7 @@ void UiFrame(float dt) {
     g_overGlass = false;
     if (BlurReady()) BlurSettings(g_cfg.blurPower, g_cfg.blurSat);
     ProcessFileDialog();
-    ModelSync();
+    RulesSync();
     if (!UiCapturingKey()) g_bindCapture = -1;
     if (!g_open && ThemePreviewActive()) {   // the menu was closed without a decision
         ThemePreviewEnd(false);
@@ -1554,6 +1575,7 @@ void UiFrame(float dt) {
     DrawDisclaimer(disp);
     DrawWatermark(ImGui::GetForegroundDrawList(), disp);
     DrawPvp(ImGui::GetBackgroundDrawList(), disp);
+    DrawWorld(ImGui::GetBackgroundDrawList(), disp);
     DrawHud(ImGui::GetForegroundDrawList(), disp);
     DrawRadar(ImGui::GetForegroundDrawList(), disp);
     DrawToasts(ImGui::GetForegroundDrawList(), disp);
