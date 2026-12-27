@@ -49,6 +49,10 @@ void ActionGiveItem(int i) { g_given = i; }
 static int g_wAct = -1, g_wActs = 0; static float g_wX = 0, g_wZ = 0; static std::string g_wName; static size_t g_rules = 0;
 void ActionWorld(int act, float x, float, float z, const std::string& name) { g_wAct = act; g_wX = x; g_wZ = z; g_wName = name; ++g_wActs; }
 void ActionRules(const std::vector<world::Rule>& r) { g_rules = r.size(); }
+static int g_gAct = -1, g_gI = -2, g_gActs = 0; static std::string g_gName; static guide::Route g_gRoute; static bool g_gKeep = false; static guide::Kit g_gKit;
+void ActionGuide(int act, int i, const std::string& name) { g_gAct = act; g_gI = i; g_gName = name; ++g_gActs; }
+void ActionRoute(const guide::Route& r, bool keep) { g_gRoute = r; g_gKeep = keep; }
+void ActionKit(const guide::Kit& k) { g_gKit = k; }
 void ActionUiPress(const UiElem& e, int, float) { ++g_presses; g_pressed = e.label; }
 #else
 void ActionUiPress(const UiElem&, int, float) { ++g_presses; }
@@ -286,6 +290,12 @@ static void Type(ImGuiID id, const char* t) {
     Frame(3);
 }
 static void Tab(int t) { g_cfg.tab = t; Frame(20); }
+static void ClickTab(int t) {
+    if (g_cfg.menuStyle == 2 && g_cfg.menuRows == 0 && GroupOf(g_cfg.tab) != GroupOf(t)) { char g[16]; snprintf(g, sizeof g, "##grp%d", GroupOf(t)); Press(In(Win("##zenmenu")->ID, g)); Frame(30); CHECK(GroupOf(g_cfg.tab) == GroupOf(t)); }
+    char id[16]; snprintf(id, sizeof id, "##tab%d", t);
+    if (g_cfg.tab != t) Press(In(Win("##zenmenu")->ID, id));
+    CHECK(g_cfg.tab == t);
+}
 static std::string Now() { return ConfigToJson(""); }
 static bool Shown(const char* part) { for (auto& t : g_toastLog) if (t.text.find(part) != std::string::npos) return true; return false; }
 
@@ -305,10 +315,84 @@ static void FakeWorld(bool on) {
     for (int k = 0; k < 6; ++k) { world::Run r; r.start = 1798300000 - k * 90000; r.time = 300.f + k * 411; r.dist = 500.f + k * 300; r.nearest = 1.5f; r.meets = k + 1; r.caught = k % 3; for (int i = 0; i < world::kGraph; ++i) r.graph[i] = i % 9 == 0 ? -1 : (int)(120 + 110 * std::sin(i * 0.3f + k)); w.runs.push_back(r); }
 }
 
+static void FakeGuide(bool on) {
+    std::lock_guard<std::mutex> lk(guide::g_guide.m);
+    auto& s = guide::g_guide;
+    s.live = on; s.cur = on ? 1 : 0; s.held = -1; s.speed = on ? 3.4f : 0; s.top = on ? 5.1f : 0; s.target = {}; s.things.clear();
+    for (int i = 0; i < 3; ++i) { s.moment[i] = on && i == 0; s.momentItem[i] = i == 0 ? guide::ItemOfKey("Hammer") : -1; }
+    if (!on) return;
+    s.things = {{guide::ItemOfKey("Hammer"), "Hammer", IT_Tool, {-8, 0.8f, 5}, 4.2f}, {guide::ItemOfKey("CarKey"), "Car Key", IT_Key, {9, 3.9f, -4}, 9.1f}, {guide::ItemOfKey("Code"), "Padlock Code", IT_Key, {2, 0.7f, 1}, 12.f}, {-1, "Strange Thing", IT_Other, {1, -3.f, 7}, 15.6f}};
+    s.target.has = s.target.front = true; s.target.name = "Молоток"; s.target.dist = 12.4f; s.target.dy = 3; s.target.sx = 0.62f; s.target.sy = 0.4f; s.target.rx = 1; s.target.rz = 2;
+}
+static void GuideClicks() {
+    g_routes.clear(); g_routesLoaded = true; g_routeEdit = true;
+    Fresh(); FakeGame(); FakeWorld(true); FakeGuide(true); g_cfg.menuH = 950; UiSetMenuOpen(true); g_cfg.routeName.clear();
+    // ---- search
+    Tab(kTabFind);
+    auto thing = [](int k, const char* b) { ImGuiID id = In(Content(), 5000 + k); return !strcmp(b, "##lead") ? In(id, b) : In(In(id, b), "##b"); };
+    Press(thing(0, "##lead")); CHECK(g_gAct == GA_Find && g_gI == guide::ItemOfKey("Hammer"));
+    Press(thing(3, "##lead")); CHECK(g_gAct == GA_Find && g_gI == -1 && g_gName == "Strange Thing");
+    int n = g_gActs; Press(thing(1, "go")); CHECK(g_gActs == n && g_wAct == WA_Goto && g_wX == 9 && g_wZ == -4);
+    Press(thing(1, "add")); CHECK(g_gActs == n && g_routes.size() == 1 && g_routes[0].steps.size() == 1 && g_routes[0].steps[0].item == "CarKey" && g_cfg.routeName == g_routes[0].name); Frame(2); CHECK(g_gRoute.steps.size() == 1);
+    Btn("fdc1"); CHECK(g_findCat == 0); Btn("fdc0"); strcpy(g_findText, "молот"); Frame(5); Press(thing(0, "##lead")); CHECK(g_gI == guide::ItemOfKey("Hammer")); g_findText[0] = 0;
+    { std::lock_guard<std::mutex> lk(guide::g_guide.m); guide::g_guide.target.manual = true; } Frame(3); Btn("fdoff"); CHECK(g_gAct == GA_FindOff); Press(thing(0, "##lead")); CHECK(g_gAct == GA_FindOff); { std::lock_guard<std::mutex> lk(guide::g_guide.m); guide::g_guide.target.manual = false; }
+    // ---- route: templates, steps, order, text, clipboard
+    Tab(kTabRoute); g_routeSub = 0; Frame(5);
+    Btn("rtt0"); CHECK(g_routes.size() == 2 && g_cfg.routeName == "Главная дверь" && g_gRoute.steps.size() == 5 && !g_gKeep);
+    auto step = [](int k) { return In(In(Content(), 6000 + k), "##step"); };
+    auto sbtn = [](int k, const char* b) { return In(In(In(Content(), 6000 + k), b), "##b"); };
+    Press(step(0)); CHECK(g_routeSel == 0); std::string first = g_routes[1].steps[0].item;
+    Press(sbtn(0, "sb2")); CHECK(g_routes[1].steps[1].item == first && g_routeSel == 1); Press(sbtn(1, "sb1")); CHECK(g_routes[1].steps[0].item == first && g_gKeep);
+    Press(sbtn(0, "sb0")); CHECK(g_gAct == GA_Jump && g_gI == 0); Press(sbtn(0, "sb3")); CHECK(g_routes[1].steps.size() == 4 && g_routeSel == -1);
+    Btn("rtgo0"); CHECK(g_gAct == GA_Prev); Btn("rtgo1"); CHECK(g_gAct == GA_Next); Btn("rtgo2"); CHECK(g_gAct == GA_Jump && g_gI == 0);
+    Btn("rtb1"); std::string clip = ImGui::GetClipboardText(); CHECK(clip.rfind("route Главная дверь\nitem ", 0) == 0);
+    Btn("rtb2"); CHECK(g_routes.size() == 3 && g_cfg.routeName == "Главная дверь 2" && g_routes[2].steps.size() == 4);
+    ImGui::SetClipboardText("{\"not\":\"a route\"}"); Btn("rtb2"); CHECK(g_routes.size() == 3);
+    Btn("rtb3"); CHECK(g_routes.size() == 3); Btn("rtb3"); CHECK(g_routes.size() == 2 && g_cfg.routeName == "Главная дверь");
+    Btn("rtt3"); CHECK(g_routes.size() == 3 && g_routes[2].steps.size() == 3);                  // the unknown thing is left out
+    Btn("rtsort"); CHECK(g_routes[2].steps.size() == 3);
+    Seg("rtadd", 2); Btn("rtnote"); CHECK(g_routes[2].steps.size() == 3); strcpy(g_routeText, "Открыть сейф"); Btn("rtnote"); CHECK(g_routes[2].steps.size() == 4 && g_routes[2].steps[3].text == "Открыть сейф" && !g_routeText[0]);
+    Seg("rtadd", 1); Btn("rthere"); CHECK(g_routes[2].steps.size() == 5 && g_routes[2].steps[4].kind == guide::SK_Place && g_routes[2].steps[4].p.z == -4);
+    Press(In(In(In(Content(), 6500), "mk"), "##b")); CHECK(g_routes[2].steps.size() == 6 && g_routes[2].steps[5].text == "Подвал");
+    Seg("rtadd", 0); Press(In(In(In(Content(), "rtitems"), "it9"), "##b")); CHECK(g_routes[2].steps.size() == 7 && g_routes[2].steps[6].item == kGameItems[9].key);
+    { std::string text; CHECK(ReadFileU8(RoutesPath(), text)); auto back = guide::RoutesParse(text); CHECK(back.size() == 3 && back[2].steps.size() == 7 && back[2].steps[3].text == "Открыть сейф"); }
+    Btn("rtb0"); CHECK(g_routes.size() == 4 && g_routes[3].steps.empty() && g_cfg.routeName == "Маршрут");
+    Row("rton"); CHECK(!g_cfg.routeOn); Row("rton");
+    g_routeSub = 1; Frame(5); Row("gdon"); CHECK(!g_cfg.guideOn); Row("gdon"); for (int i = 0; i < 3; ++i) { Seg("gdst", i); CHECK(g_cfg.guideStyle == i); } Row("gdnm"); Row("gdds"); Row("gdln"); CHECK(!g_cfg.guideName && !g_cfg.guideDist && g_cfg.guideLine);
+    Btn("bk21"); CHECK(g_bindCapture == BA_Guide && UiCapturingKey()); UiKeyDown('H'); CHECK(g_cfg.binds[BA_Guide] == 'H');
+    g_routeSub = 2; Frame(5); Row("rpon"); CHECK(!g_cfg.routePanel); Row("rpon"); for (int i = 0; i < 4; ++i) { Seg("rpps", i); CHECK(g_cfg.routePos == i); }
+    g_routeSub = 3; Frame(5); Row("rtea"); CHECK(!g_cfg.routeEarly); Row("rtau"); CHECK(!g_cfg.routeAuto); Btn("bk19"); UiKeyDown('N'); CHECK(g_cfg.binds[BA_StepNext] == 'N');
+    // ---- training
+    Tab(kTabTrain);
+    auto mom = [](int k, const char* b) { ImGuiID id = In(Content(), 7000 + k); return !strcmp(b, "##slot") ? In(id, b) : In(In(id, b), "##b"); };
+    Press(mom(1, "##slot")); CHECK(g_cfg.momentSlot == 1); Press(mom(2, "save")); CHECK(g_gAct == GA_MomentSave && g_gI == 2 && g_cfg.momentSlot == 1); Press(mom(0, "load")); CHECK(g_gAct == GA_MomentLoad && g_gI == 0);
+    for (int i = 0; i < 3; ++i) { Seg("caac", i); CHECK(g_cfg.caughtAct == i); }
+    auto pick = [](const char* id, const char* b) { Press(In(In(In(Content(), id), b), "##b")); };
+    pick("slot0", "pick"); CHECK(g_pickOpen == "slot0"); Press(In(In(In(Content(), "slot0"), "it10"), "##b")); CHECK(g_cfg.slotItem[0] == kGameItems[10].key && g_pickOpen.empty());
+    Btn("bk25"); UiKeyDown('J'); CHECK(g_cfg.binds[BA_Slot1] == 'J');
+    Row("kton"); CHECK(g_cfg.kitOn); pick("ktit", "pick"); Press(In(In(In(Content(), "ktit"), "it0"), "##b")); CHECK(g_cfg.kitItem == "H_DSH"); Press(In(In(In(Content(), "ktmk"), "next"), "##b")); CHECK(g_cfg.kitMark == "Подвал"); Frame(2); CHECK(g_gKit.on && g_gKit.item == 0 && g_gKit.mark == "Подвал" && !g_gKit.day);
+    pick("ktit", "none"); Frame(2); CHECK(g_gKit.item == -1);
+    // ---- the keys outside of the menu
+    g_cfg.binds[BA_MomentSave] = 'K'; g_cfg.binds[BA_MomentLoad] = 'L'; g_cfg.binds[BA_Slot2] = 'M'; UiSetMenuOpen(false); Frame(40); g_given = -1;
+    UiKeyDown('J'); CHECK(g_given == 10); g_given = -1; UiKeyDown('M'); CHECK(g_given == -1); UiKeyDown('N'); CHECK(g_gAct == GA_Next); UiKeyDown('K'); CHECK(g_gAct == GA_MomentSave && g_gI == 1); UiKeyDown('L'); CHECK(g_gAct == GA_MomentLoad && g_gI == 1);
+    bool was = g_cfg.guideOn; UiKeyDown('H'); CHECK(g_cfg.guideOn != was);
+    // ---- overlay
+    UiSetMenuOpen(true); Tab(kTabOver); g_overSub = 0; Frame(5);
+    for (int i = 0; i < 6; ++i) { char id[8]; snprintf(id, sizeof id, "crl%d", i); g_cfg.crossOn = false; Btn(id); CHECK(g_cfg.crossOn && g_cfg.crossStyle == kCrossLooks[i].style && g_cfg.crossSize == kCrossLooks[i].size); }
+    for (int i = 0; i < 6; ++i) { Seg("crst", i); CHECK(g_cfg.crossStyle == i); }
+    Seg("ovsub", 1); CHECK(g_overSub == 1); Row("kson"); CHECK(g_cfg.keysOn); for (int i = 0; i < 3; ++i) { Seg("kslk", i); CHECK(g_cfg.keysLook == i); }
+    Seg("ovsub", 2); Row("spon"); CHECK(g_cfg.speedOn); Btn("sprs"); CHECK(g_gAct == GA_TopSpeed);
+    // ---- nothing over the clean screen, something otherwise
+    UiSetMenuOpen(false); Fresh(); FakeGame(); g_cfg.watermark = false; g_snap.esp.clear(); g_cfg.hitboxes = false; g_cfg.crossOn = g_cfg.keysOn = g_cfg.speedOn = true; g_cfg.routeName = "Главная дверь"; g_cfg.toastOn = false; g_toasts.clear(); Frame(90);
+    CHECK(ImGui::GetBackgroundDrawList()->VtxBuffer.Size > 0 && ImGui::GetForegroundDrawList()->VtxBuffer.Size > 0);
+    g_cfg.cleanScreen = true; Frame(120); CHECK(ImGui::GetBackgroundDrawList()->VtxBuffer.Size == 0 && ImGui::GetForegroundDrawList()->VtxBuffer.Size == 0);
+    FakeGuide(false); FakeWorld(false); g_routes.clear(); g_routeSub = g_overSub = 0;
+}
+
 static void Clicks() {
     CHECK(g_cfg.tab == kTabHome);                                                             // every launch opens the first tab
     Fresh(); FakeMenu(); UiSetMenuOpen(true); Frame(30);
-    for (int t = 0; t < kTabCount; ++t) { ImGuiWindow* w = Win("##zenmenu"); char id[16]; snprintf(id, sizeof id, "##tab%d", t); Press(In(w->ID, id)); CHECK(g_cfg.tab == t); }
+    for (int t = 0; t < kTabCount; ++t) ClickTab(t);
     // ---- themes: preview, revert, apply, undo
     Tab(4);
     std::string before = Now();
@@ -454,7 +538,7 @@ static void Clicks() {
     FakeGame(); g_snap.esp.clear(); g_cfg.cleanScreen = true; Frame(200); CHECK(ImGui::GetBackgroundDrawList()->VtxBuffer.Size == 0);
     FakePvp(false); Frame(60);
     // ---- looks of the menu: the same things must work in each of them
-    for (int st : {0, 2, 3}) for (int dec = 0; dec < 6; ++dec) {
+    for (int st : {2, 3}) for (int dec = 0; dec < 6; ++dec) {
         Fresh(); FakeMenu(); g_cfg.menuStyle = st; g_cfg.menuDecor = dec; g_cfg.tab = 0; UiSetMenuOpen(true); Frame(60);
         CHECK(Win("##zenmenu") && Win("##content"));
         UiSetMenuOpen(false); Frame(80); CHECK(!Win("##zenmenu") && !UiWantsInput());
@@ -462,12 +546,22 @@ static void Clicks() {
     }
     for (int st = 2; st < 4; ++st) {
         Fresh(); FakeMenu(); g_cfg.menuStyle = st; UiSetMenuOpen(true); Frame(40);
-        for (int t = 0; t < kTabCount; ++t) { char id[16]; snprintf(id, sizeof id, "##tab%d", t); Press(In(Win("##zenmenu")->ID, id)); CHECK(g_cfg.tab == t); }
+        for (int rows = 0; rows < 2; ++rows) { g_cfg.menuRows = rows; Frame(5); for (int t = 0; t < kTabCount; ++t) ClickTab(t); }
         Tab(1); Row("god"); CHECK(g_cfg.god);
-        Tab(4); g_themeSub = 2; Frame(5); Seg("mstyle", 0); CHECK(g_cfg.menuStyle == 0); UiSetMenuOpen(false); Frame(60);
+        Tab(4); g_themeSub = 2; Frame(5); Seg("mstyle", 0); CHECK(g_cfg.menuStyle == 2); UiSetMenuOpen(false); Frame(60);
     }
-    Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(4); g_themeSub = 2; Frame(5);               // no list any more: 0, 2 and 3
-    Seg("mstyle", 1); CHECK(g_cfg.menuStyle == 2); Seg("mstyle", 2); CHECK(g_cfg.menuStyle == 3); Seg("mstyle", 0); CHECK(g_cfg.menuStyle == 0);
+    Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(4); g_themeSub = 2; Frame(5);               // no list and no window any more: 2 and 3
+    CHECK(Config().menuStyle == 2); Seg("mstyle", 1); CHECK(g_cfg.menuStyle == 3); Row("mgc"); CHECK(!g_cfg.menuGroupCaps); Seg("mstyle", 0); CHECK(g_cfg.menuStyle == 2);
+    for (int i = 0; i < 3; ++i) { Seg("mtl", i); CHECK(g_cfg.menuTabLook == i); }
+    Seg("mrows", 1); CHECK(g_cfg.menuRows == 1); Seg("mrows", 0); CHECK(g_cfg.menuRows == 0);
+    // ---- the tabs are big enough and their names are whole, whatever the window is
+    for (float wide : {640.f, 800.f, 1300.f}) for (int g = 0; g < kGroupCount; ++g) {
+        Fresh(); FakeMenu(); g_cfg.menuW = wide; UiSetMenuOpen(true); for (int i = 0; i < kTabCount; ++i) if (GroupOf(i) == g) { Tab(i); break; }
+        int n = 0; for (int i = 0; i < kTabCount; ++i) n += GroupOf(i) == g;
+        const float room = Win("##zenmenu")->Size.x - 40 * S; const int cols = std::clamp((int)((room + 6 * S) / (98 * S)), 1, n); const float cw = (room - 6 * S * (cols - 1)) / cols;
+        for (int i = 0; i < kTabCount; ++i) if (GroupOf(i) == g) { CHECK(TextSize(F_Small, kTabs[i].name).x <= cw - 8 * S); CHECK(cw >= 90 * S); }
+    }
+    Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(1); ClickTab(9); ClickTab(12); Press(In(Win("##zenmenu")->ID, "##grp1")); CHECK(g_cfg.tab == 9);     // a group remembers its tab
     // ---- the first tab
     Fresh(); FakeGame(); UiSetMenuOpen(true); g_cfg.menuH = 950; CHECK(TabList()[0] == kTabHome); Tab(kTabHome);
     auto home = [&](const char* id) { Press(In(In(Content(), id), "##home")); };
@@ -476,7 +570,9 @@ static void Clicks() {
     Btn("homeoff"); CHECK(!g_cfg.god && !g_cfg.fly);
     for (int i = 0; i < kTabCount; ++i) if (i != kTabHome) { Tab(kTabHome); Press(In(In(Content(), 100 + i), "##go")); CHECK(g_cfg.tab == i); }
     g_cfg.menuHide = 1 << 9; Tab(kTabHome); Press(In(In(Content(), 100 + 9), "##go")); CHECK(g_cfg.tab == kTabHome); g_cfg.menuHide = 0;
-    g_cfg.menuOrder = "3,1,0,2"; CHECK(TabList()[0] == kTabHome && TabList()[1] == 3); g_cfg.menuOrder = "3,11"; CHECK(TabList()[0] == 3 && TabList()[1] == kTabHome); g_cfg.menuOrder.clear();
+    g_cfg.menuOrder = "9,2,1"; CHECK(TabList()[0] == kTabHome && TabList()[1] == 9 && TabList()[2] == 2 && TabList()[3] == 1); g_cfg.menuOrder.clear();
+    GuideClicks();
+    Fresh(); FakeGame(); UiSetMenuOpen(true); g_cfg.menuH = 950; Tab(kTabHome);
     // ---- map: a click on a walked place, on a thing, on nothing
     FakeWorld(true); Tab(kTabMap); Frame(120);
     auto click = [&](float x, float y) { ImGuiIO& io = ImGui::GetIO(); io.AddMousePosEvent(x, y); Frame(2); io.AddMouseButtonEvent(0, true); Frame(2); io.AddMouseButtonEvent(0, false); Frame(2); };
@@ -568,7 +664,7 @@ static void Look30() {
     g_checks = g_failed = 0;
     g_contentPart = "##content";
     // ---- every section of the tab opens in every look of the menu, nothing wider than its column
-    for (int st : {0, 2, 3}) for (int sub = 0; sub < 6; ++sub) {
+    for (int st : {2, 3}) for (int sub = 0; sub < 6; ++sub) {
         Fresh(); FakeMenu(); g_cfg.menuStyle = st; g_cfg.tab = kTabTheme; g_themeSub = sub; UiSetMenuOpen(true); Frame(40);
         ImGuiWindow* w = Win("##content"); CHECK(w && w->ContentSize.x <= w->InnerRect.GetWidth() + 1);
         UiSetMenuOpen(false); Frame(40);
@@ -584,7 +680,7 @@ static void Look30() {
     // ---- window
     g_themeSub = 2; Frame(5);
     for (int i = 0; i < 3; ++i) { Seg("mol", i); CHECK(g_cfg.menuOutline == i); }
-    { float x = Win("##content")->Pos.x; Row("msr"); CHECK(g_cfg.menuSideRight); Frame(5); CHECK(Win("##content")->Pos.x < x - 100); Press(In(Win("##zenmenu")->ID, "##tab1")); CHECK(g_cfg.tab == 1); Tab(kTabTheme); }
+    { Seg("mstyle", 1); Frame(5); float x = Win("##content")->Pos.x; Row("msr"); CHECK(g_cfg.menuSideRight); Frame(5); CHECK(Win("##content")->Pos.x < x - 100); Press(In(Win("##zenmenu")->ID, "##tab1")); CHECK(g_cfg.tab == 1); Tab(kTabTheme); Seg("mstyle", 0); }
     // ---- colours, font
     g_themeSub = 1; Frame(5);
     Seg("mfl", 1); CHECK(g_cfg.menuFill == 1); Seg("mpt", 2); CHECK(g_cfg.menuPattern == 2);
@@ -597,15 +693,19 @@ static void Look30() {
     // ---- tabs: order and hiding
     Fresh(); FakeMenu(); Tab(kTabTheme); g_themeSub = 5; Frame(5);
     auto tabBtn = [&](int i, const char* n) { Press(In(In(In(Content(), 3000 + i), n), "##b")); };
-    CHECK(TabList().size() == (size_t)kTabCount && TabList()[0] == kTabHome && TabList()[2] == 1);
-    tabBtn(1, "up"); CHECK(TabList()[1] == 1 && TabList()[2] == 0); tabBtn(1, "up"); CHECK(TabList()[0] == 1);
-    tabBtn(kTabStats, "dn"); CHECK(TabList().back() == kTabStats); tabBtn(kTabStats, "up"); CHECK(TabList().back() == kTabWm);
+    auto place = [](int tab) { auto& l = TabList(); return (int)(std::find(l.begin(), l.end(), tab) - l.begin()); };
+    CHECK(TabList().size() == (size_t)kTabCount && TabList()[0] == kTabHome && place(1) == 1 && place(2) == 2);
+    tabBtn(2, "up"); CHECK(place(2) == 1 && place(1) == 2); tabBtn(2, "up"); CHECK(place(2) == 1);        // a tab stays inside its group
+    tabBtn(2, "dn"); CHECK(place(2) == 2);
+    tabBtn(kTabFind, "grp"); CHECK(GroupOf(kTabFind) == 3 && place(kTabFind) > place(kTabStats)); for (int i = 0; i < 4; ++i) tabBtn(kTabFind, "grp"); CHECK(GroupOf(kTabFind) == 2 && g_cfg.menuGroups.empty());
+    tabBtn(kTabWm, "grp"); CHECK(GroupOf(kTabWm) == 4); ClickTab(kTabWm); Tab(kTabTheme); g_cfg.menuGroupName[4] = "Моё"; Frame(3); CHECK(!strcmp(GroupName(4), "Моё"));
     Press(In(In(Content(), 3000 + 2), "##vis")); CHECK(g_cfg.menuHide == 4 && TabList().size() == (size_t)kTabCount - 1);
-    { std::string js = Now(), err; g_cfg.menuHide = 0; g_cfg.menuOrder.clear(); CHECK(ConfigFromJson(js, nullptr, &err) && g_cfg.menuHide == 4 && TabList()[0] == 1); }
+    { std::string js = Now(), err; g_cfg.menuHide = 0; g_cfg.menuOrder.clear(); CHECK(ConfigFromJson(js, nullptr, &err) && g_cfg.menuHide == 4 && GroupOf(kTabWm) == 4); }
     for (int i = 0; i < kTabCount; ++i) if (i != kTabTheme && i != 2) Press(In(In(Content(), 3000 + i), "##vis"));
     CHECK(TabList().size() == 1 && TabList()[0] == kTabTheme && g_cfg.tab == kTabTheme);
-    for (int st : {0, 2, 3}) { g_cfg.menuStyle = st; Frame(20); CHECK(Win("##zenmenu") && g_cfg.tab == kTabTheme); }
-    g_cfg.menuStyle = 0; Frame(20); Btn("tabdef"); CHECK(TabList().size() == (size_t)kTabCount && TabList()[0] == kTabHome && TabList()[2] == 1);
+    for (int st : {2, 3}) { g_cfg.menuStyle = st; Frame(20); CHECK(Win("##zenmenu") && g_cfg.tab == kTabTheme); }
+    g_cfg.menuStyle = 2; Frame(20); Btn("tabdef"); CHECK(TabList().size() == (size_t)kTabCount && TabList()[0] == kTabHome && place(1) == 1 && !strcmp(GroupName(4), kGroups[4].name));
+    for (const char* o : {"99:1,-5:2,3", "abc", ":::", "1:9,2:-1", "17:4294967296", "17:"}) { g_cfg.menuGroups = o; Frame(2); CHECK(TabList().size() == (size_t)kTabCount); } g_cfg.menuGroups.clear();
     for (const char* o : {"99,-5,3,3,3", "abc", ",,,,", "10,9,8,7,6,5,4,3,2,1,0", "4294967296,2"}) { g_cfg.menuOrder = o; Frame(2); CHECK(TabList().size() == (size_t)kTabCount); }
     g_cfg.menuOrder.clear(); g_cfg.menuHide = 1 << 6; g_cfg.tab = 6; Frame(3); CHECK(g_cfg.tab == TabList()[0]);
     // ---- blur
@@ -647,7 +747,7 @@ static void Glass30(const std::string& dir) {
     static const int th[] = {-1, 3, 12, 13, 14, 1};
     for (int t : th) { next(); if (t >= 0) ThemeApplyBuiltin(t); g_cfg.tab = 1; UiSetMenuOpen(true); Frame(100); Toast("Настройки сохранены", 1); shot(30); }
     SavePng(Grid(v, 2), dir + "\\glass.png"); v.clear();
-    for (int st : {0, 2, 3}) { next(); ThemeApplyBuiltin(st == 0 ? 12 : 13); g_cfg.menuStyle = st; g_cfg.menuSideRight = true; g_cfg.tab = 4; UiSetMenuOpen(true); shot(120); }
+    for (int st : {2, 3}) { next(); ThemeApplyBuiltin(st == 2 ? 12 : 13); g_cfg.menuStyle = st; g_cfg.menuSideRight = true; g_cfg.tab = 4; UiSetMenuOpen(true); shot(120); }
     next(); g_cfg.customUi = true; ThemeApplyBuiltin(12); g_cfg.cuiSubMode = 1; FakeMenu(0); shot(200);
     next(); g_cfg.customUi = true; CuiPreset(3); FakeMenu(1); shot(200);
     next(); g_cfg.customUi = true; ThemeApplyBuiltin(3); g_cfg.cuiSubMode = 1; FakePause(0); Frame(60); FakePause(1); shot(200);
@@ -673,7 +773,7 @@ static void Fuzz(unsigned seed) {
         if (step % 200 == 0) { ImVec2 s = sizes[rnd(6)]; g_w = s.x; g_h = s.y; UiOnResize(g_w, g_h); }
         if (step % 60 == 0) { int k = rnd(3); if (k == 0) FakeMenu(rnd(2)); else if (k == 1) FakeGame(); else FakePause(rnd(5)); }
         if (step % 25 == 0) { UiSetMenuOpen(rnd(5) != 0); g_cfg.tab = rnd(kTabCount); g_cfg.cuiSubTab = rnd(9); if (rnd(3) == 0) g_cfg.customUi = true;
-            g_themeSub = rnd(6); g_cfg.menuStyle = std::array<int, 3>{0, 2, 3}[rnd(3)]; if (rnd(2) == 0) g_cfg.tab = kTabHome + rnd(6); g_wmSub = rnd(6); if (rnd(2)) { WmLook(rnd(12), g_cfg); g_cfg.wmPos = rnd(6); g_cfg.wmShow = rnd(4); g_cfg.wmEnter = rnd(2); g_cfg.wmFx = rnd(7); g_cfg.wmFxAll = rnd(2); g_cfg.wmStyle = rnd(5); g_cfg.wmColumn = rnd(2); g_cfg.wmEdge = rnd(4); g_cfg.wmFill = rnd(3); g_cfg.wmIcon = rnd(11); g_cfg.wmSpace = (float)rnd(9); g_cfg.wmOutline = rnd(2); g_cfg.wmUpper = rnd(2); g_cfg.wmFont = rnd(4); for (auto& e : kWmEls) g_cfg.*e.on = rnd(2); g_cfg.wmText = rnd(3) ? "ZenClient" : rnd(2) ? "{fps} \xff\xd0 {" : ""; } FakeWorld(rnd(3) != 0); world::g_world.rewinding = rnd(4) == 0; world::g_world.hold = rnd(4) ? 0 : rnd(32); g_cfg.senseOn = rnd(2); g_cfg.menuDecor = rnd(6); if (rnd(3) == 0) { g_cfg.menuFont = rnd(7); g_cfg.menuHide = rnd(131072); g_cfg.blurBack = rnd(2); g_cfg.menuSideRight = rnd(2); } g_cfg.pvpMode = rnd(GM_Count); FakePvp(rnd(2), (float)rnd(120), (float)rnd(150), rnd(GM_Count)); g_snap.pvp.over = rnd(4) == 0; g_snap.pvp.hurts = rnd(9); }
+            g_themeSub = rnd(6); g_cfg.menuStyle = 2 + rnd(2); if (rnd(2) == 0) g_cfg.tab = kTabHome + rnd(10); g_wmSub = rnd(6); g_routeSub = rnd(4); g_overSub = rnd(3); g_cfg.menuRows = rnd(2); g_cfg.menuTabLook = rnd(3); g_cfg.menuTabH = 30.f + rnd(21); FakeGuide(rnd(2)); g_cfg.crossOn = g_cfg.keysOn = g_cfg.speedOn = rnd(2); g_cfg.guideStyle = rnd(3); if (rnd(3) == 0) { g_cfg.menuGroups.clear(); for (int q = rnd(9); q > 0; --q) MoveToGroup(rnd(kTabCount), rnd(kGroupCount)); } if (rnd(2)) { WmLook(rnd(12), g_cfg); g_cfg.wmPos = rnd(6); g_cfg.wmShow = rnd(4); g_cfg.wmEnter = rnd(2); g_cfg.wmFx = rnd(7); g_cfg.wmFxAll = rnd(2); g_cfg.wmStyle = rnd(5); g_cfg.wmColumn = rnd(2); g_cfg.wmEdge = rnd(4); g_cfg.wmFill = rnd(3); g_cfg.wmIcon = rnd(11); g_cfg.wmSpace = (float)rnd(9); g_cfg.wmOutline = rnd(2); g_cfg.wmUpper = rnd(2); g_cfg.wmFont = rnd(4); for (auto& e : kWmEls) g_cfg.*e.on = rnd(2); g_cfg.wmText = rnd(3) ? "ZenClient" : rnd(2) ? "{fps} \xff\xd0 {" : ""; } FakeWorld(rnd(3) != 0); world::g_world.rewinding = rnd(4) == 0; world::g_world.hold = rnd(4) ? 0 : rnd(32); g_cfg.senseOn = rnd(2); g_cfg.menuDecor = rnd(6); if (rnd(3) == 0) { g_cfg.menuFont = rnd(7); g_cfg.menuHide = rnd(2097152); g_cfg.blurBack = rnd(2); g_cfg.menuSideRight = rnd(2); } g_cfg.pvpMode = rnd(GM_Count); FakePvp(rnd(2), (float)rnd(120), (float)rnd(150), rnd(GM_Count)); g_snap.pvp.over = rnd(4) == 0; g_snap.pvp.hurts = rnd(9); }
         io.AddMousePosEvent((float)rnd((int)g_w), (float)rnd((int)g_h));
         if (rnd(4) == 0) io.AddMouseWheelEvent(0, (float)(rnd(7) - 3));
         Frame(1);
@@ -755,7 +855,7 @@ static void Shots(const std::string& dir) {
 static void Styles(const std::string& dir) {
     std::vector<Image> v;
     auto shot = [&](int frames) { Frame(frames); Image i; Frame(1, &i); v.push_back(std::move(i)); };
-    for (int st : {0, 2, 3}) for (int k = 0; k < 2; ++k) {
+    for (int st : {2, 3}) for (int k = 0; k < 2; ++k) {
         UiSetMenuOpen(false); Frame(60); Fresh(); FakeGame(); g_cfg.menuStyle = st; g_cfg.tab = k ? 4 : 0;
         UiSetMenuOpen(true); shot(120);
     }
@@ -765,7 +865,7 @@ static void Styles(const std::string& dir) {
     SavePng(Grid(v, 2), dir + "\\decor.png"); v.clear();
     g_themeSub = 0;
     static const ImVec2 sz[] = {{800, 600}, {1280, 720}, {640, 480}};
-    for (auto s : sz) for (int st : {0, 2, 3}) { UiSetMenuOpen(false); Frame(60); Fresh(); FakeMenu(); g_cfg.menuStyle = st; g_cfg.menuDecor = 1; g_w = s.x; g_h = s.y; UiOnResize(g_w, g_h); g_cfg.tab = 9; UiSetMenuOpen(true); shot(120); }
+    for (auto s : sz) for (int st : {2, 3}) { UiSetMenuOpen(false); Frame(60); Fresh(); FakeMenu(); g_cfg.menuStyle = st; g_cfg.menuDecor = 1; g_w = s.x; g_h = s.y; UiOnResize(g_w, g_h); g_cfg.tab = 9; UiSetMenuOpen(true); shot(120); }
     SavePng(Grid(v, 3), dir + "\\small.png"); v.clear();
     UiSetMenuOpen(false); g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h); Fresh(); FakeGame(); g_snap.esp.clear(); g_cfg.hudOn = g_cfg.radarOn = true; Frame(60);
     FakePvp(true, 100, 150); { std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.pvp.msg = "К бою!"; g_snap.pvp.msgT = 1.5f; } shot(90);
@@ -806,7 +906,17 @@ static void Styles(const std::string& dir) {
         if (i == 11) g_cfg.wmEnemy = g_cfg.wmRun = g_cfg.wmGraph = true; if (i == 12) { g_cfg.wmOutline = true; g_cfg.wmStyle = 2; g_cfg.wmFx = 1; g_cfg.wmFxAll = true; g_cfg.wmSpace = 3; } if (i == 13) { WmLook(7, g_cfg); g_cfg.wmColumn = true; g_cfg.wmPos = 2; } if (i == 14) { g_cfg.wmColumn = true; g_cfg.wmStyle = 2; g_cfg.wmPos = 0; g_cfg.wmFx = 5; } if (i == 15) { g_cfg.wmColumn = true; g_cfg.wmEdge = 2; g_cfg.wmGraph = true; g_cfg.wmGraphKind = 1; g_cfg.wmPos = 5; }
         UiOnResize(g_w, g_h); shot(170);
     }
-    SavePng(Grid(v, 3), dir + "\\wm_looks.png"); v.clear(); FakeWorld(false); Fresh();
+    SavePng(Grid(v, 3), dir + "\\wm_looks.png"); v.clear();
+    // the menu with its groups; the new tabs; what they draw
+    g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h); g_routes = {guide::Template(0), guide::Template(1)}; g_routes[0].steps[1].text = "в подвале у верстака"; g_routesLoaded = true;
+    auto fresh = [&](float w, float h) { UiSetMenuOpen(false); Frame(40); Fresh(); FakeGame(); FakeWorld(true); FakeGuide(true); g_cfg.watermark = false; g_cfg.routeName = "Главная дверь"; g_cfg.routePanel = false; g_w = w; g_h = h; g_menuPos = ImVec2(-1, -1); g_cfg.menuH = std::min(950.f, h); };
+    for (int k = 0; k < 9; ++k) { fresh(k == 7 ? 660 : 860, 560); g_cfg.menuTabLook = k == 5 ? 1 : k == 6 ? 2 : 0; g_cfg.menuRows = k == 8; const int tb[] = {kTabHome, 1, kTabRoute, 0, kTabTheme, 9, kTabMap, kTabMap, 1}; g_cfg.tab = tb[k]; UiSetMenuOpen(true); shot(120); }
+    SavePng(Grid(v, 3), dir + "\\menu_top.png"); v.clear();
+    for (int k = 0; k < 8; ++k) { fresh(860, 1500); g_cfg.menuH = 1500; const int tb[] = {kTabFind, kTabRoute, kTabRoute, kTabRoute, kTabTrain, kTabOver, kTabOver, kTabOver}; g_cfg.tab = tb[k]; g_routeSub = k > 1 && k < 4 ? k - 1 : 0; g_overSub = k > 5 ? k - 5 : 0; g_routeSel = k == 1 ? 1 : -1; g_cfg.kitOn = true; g_cfg.slotItem[0] = "Hammer"; g_cfg.binds[BA_Slot1] = 'J'; UiSetMenuOpen(true); shot(120); }
+    SavePng(Grid(v, 4), dir + "\\guide_tabs.png"); v.clear(); g_routeSub = g_overSub = 0; g_routeSel = -1;
+    for (int k = 0; k < 4; ++k) { fresh(1280, 720); UiOnResize(1280, 720); g_cfg.routePanel = g_cfg.crossOn = g_cfg.keysOn = g_cfg.speedOn = true; g_cfg.guideStyle = k == 2 ? 1 : 0; g_cfg.crossStyle = k; g_cfg.keysLook = k % 3; g_cfg.guideLine = k == 1; g_cfg.speedPos = k == 3; g_cfg.routePos = k; g_cfg.keysPos = 3 - k; if (k == 3) { std::lock_guard<std::mutex> lk(guide::g_guide.m); guide::g_guide.target.front = false; guide::g_guide.target.rz = -2; } shot(120); }
+    SavePng(Grid(v, 2), dir + "\\guide_over.png"); v.clear(); g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h);
+    g_routes.clear(); FakeGuide(false); FakeWorld(false); Fresh();
 }
 #endif
 
@@ -830,7 +940,7 @@ static void Perf() {
     Fresh(); g_cfg.customUi = true; FakePause(3); run("custom pause menu"); Fresh(); FakeMenu(true); g_cfg.customUi = true;
 #endif
     UiSetMenuOpen(true);
-    static const char* n[] = {"tab visuals", "tab player", "tab resources", "tab interface", "tab theme", "tab client", "tab configs", "tab notifications", "tab key binds", "tab pvp", "tab items", "tab home", "tab map", "tab time", "tab rules", "tab statistics", "tab watermark"};
+    static const char* n[] = {"tab visuals", "tab player", "tab resources", "tab interface", "tab theme", "tab client", "tab configs", "tab notifications", "tab key binds", "tab pvp", "tab items", "tab home", "tab map", "tab time", "tab rules", "tab statistics", "tab watermark", "tab search", "tab route", "tab training", "tab overlay"};
     for (int i = 0; i < kTabCount; ++i) { g_cfg.tab = i; run(n[i]); }
 #ifndef ZEN_BASE
     g_cfg.menuDecor = 4; run("window, matrix");

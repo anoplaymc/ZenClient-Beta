@@ -53,6 +53,14 @@ bool Go(P3 to) {
     ++runs.cur.jumps;
     return true;
 }
+void WarpFoes(const std::vector<world::Foe>& to) {
+    for (auto& f : to) for (auto& n : g_npcs) {
+        if ((uintptr_t)il2::GcGet(n.obj) != f.id) continue;
+        Il2CppObject* ag = il2::GcGet(n.agent);
+        if (il2::Alive(ag) && U::Enabled(ag) && U::ActiveInHierarchy(U::GameObjectOf(ag))) U::AgentWarp(ag, V3{f.p.x, f.p.y, f.p.z});
+        break;
+    }
+}
 void Rewind(float sec) {
     if (rewindLeft > 0 || !Allowed()) return;
     if (hist.Length() < 1) { Toast("Перематывать пока нечего", TK_Info, TC_Game); return; }
@@ -181,12 +189,7 @@ void Tick(float) {
         else {
             bool more = hist.Back(back, s);
             Place(s.p);
-            if (g_cfg.rewindFoes) for (auto& f : s.foes) for (auto& n : g_npcs) {
-                if ((uintptr_t)il2::GcGet(n.obj) != f.id) continue;
-                Il2CppObject* ag = il2::GcGet(n.agent);
-                if (il2::Alive(ag) && U::Enabled(ag) && U::ActiveInHierarchy(U::GameObjectOf(ag))) U::AgentWarp(ag, V3{f.p.x, f.p.y, f.p.z});
-                break;
-            }
+            if (g_cfg.rewindFoes) WarpFoes(s.foes);
             rewindLeft -= back; rewound += back;
             if (!more) rewindLeft = 0;
             runs.Jumped();

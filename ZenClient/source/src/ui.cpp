@@ -145,7 +145,6 @@ float g_openAnim = 0.f;
 ImVec2 g_menuPos(-1, -1);
 bool g_dragging = false;
 ImVec2 g_dragOff;
-float g_tabAnim = 0.f;  // animated indicator position
 float g_contentAnim = 1.f;
 int g_lastTab = -1;
 char g_coinBuf[24] = "1000";
@@ -163,7 +162,7 @@ void TextWrapped(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const char* t, fl
 float WrappedHeight(ImFont* f, const char* t, float w) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, w, t).y; }
 
 // ------------------------------------------------------------------ icons (vector)
-enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE };
+enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM };
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     float th = 1.6f * S;
     switch (ic) {
@@ -278,6 +277,23 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
         dl->AddRect(ImVec2(c.x - r * 1.05f, c.y - r * 0.5f), ImVec2(c.x + r * 1.05f, c.y + r * 0.5f), col, r * 0.5f, 0, th);
         dl->AddCircleFilled(ImVec2(c.x - r * 0.52f, c.y), r * 0.18f, col, 12);
         dl->AddLine(ImVec2(c.x - r * 0.12f, c.y), ImVec2(c.x + r * 0.62f, c.y), col, th);
+        break;
+    case IC_FIND:
+        dl->AddCircle(ImVec2(c.x - r * 0.2f, c.y - r * 0.2f), r * 0.62f, col, 24, th);
+        dl->AddLine(ImVec2(c.x + r * 0.26f, c.y + r * 0.26f), ImVec2(c.x + r * 0.85f, c.y + r * 0.85f), col, th * 1.4f);
+        break;
+    case IC_ROUTE:
+        dl->AddCircle(ImVec2(c.x - r * 0.62f, c.y + r * 0.62f), r * 0.26f, col, 14, th);
+        dl->AddCircleFilled(ImVec2(c.x + r * 0.62f, c.y - r * 0.62f), r * 0.3f, col, 14);
+        dl->AddBezierCubic(ImVec2(c.x - r * 0.3f, c.y + r * 0.62f), ImVec2(c.x + r * 1.1f, c.y + r * 0.6f), ImVec2(c.x - r * 1.1f, c.y - r * 0.6f), ImVec2(c.x + r * 0.3f, c.y - r * 0.62f), col, th, 20);
+        break;
+    case IC_FLAG:
+        dl->AddLine(ImVec2(c.x - r * 0.6f, c.y - r * 0.85f), ImVec2(c.x - r * 0.6f, c.y + r * 0.9f), col, th);
+        dl->AddTriangleFilled(ImVec2(c.x - r * 0.55f, c.y - r * 0.8f), ImVec2(c.x + r * 0.8f, c.y - r * 0.35f), ImVec2(c.x - r * 0.55f, c.y + r * 0.1f), col);
+        break;
+    case IC_AIM:
+        dl->AddCircle(c, r * 0.6f, col, 24, th);
+        for (int k = 0; k < 4; ++k) { float x = k == 0 ? 1.f : k == 1 ? -1.f : 0.f, y = k == 2 ? 1.f : k == 3 ? -1.f : 0.f; dl->AddLine(ImVec2(c.x + x * r * 0.35f, c.y + y * r * 0.35f), ImVec2(c.x + x * r * 0.95f, c.y + y * r * 0.95f), col, th); }
         break;
     case IC_CROSS:
         dl->AddLine(ImVec2(c.x - r * 0.42f, c.y - r * 0.42f), ImVec2(c.x + r * 0.42f, c.y + r * 0.42f), col, th * 1.3f);
@@ -799,21 +815,54 @@ const TabDef kTabs[] = {
     {"Автоматика", "Правила «если… то…»: клиент реагирует сам", IC_BOLT},
     {"Статистика", "Журнал забегов и графики опасности", IC_CHART},
     {"Водяной знак", "Вид, состав, цвета, анимации и место", IC_BADGE},
+    {"Поиск", "Что сейчас лежит на уровне и как туда попасть", IC_FIND},
+    {"Маршрут", "План прохождения: клиент ведёт по шагам", IC_ROUTE},
+    {"Тренировка", "Моменты, быстрые предметы и старт забега", IC_FLAG},
+    {"Оверлей", "Прицел, нажатые клавиши и скорость на экране", IC_AIM},
 };
-const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16;
-// The tabs that are shown, in the user's order. The one with these settings cannot be hidden.
+const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16, kTabFind = kTabFindId, kTabRoute = kTabRouteId, kTabTrain = 19, kTabOver = 20;
+// The groups of the first row. A tab can be moved to another one.
+const int kGroupCount = 5;
+const struct { const char* name; Icon icon; } kGroups[kGroupCount] = {{"Главная", IC_HOME}, {"Игра", IC_TARGET}, {"Прохождение", IC_ROUTE}, {"Экран", IC_EYE}, {"Настройки", IC_GEAR}};
+const int kTabGroup[kTabCount] = {3, 1, 1, 4, 4, 4, 4, 3, 4, 1, 1, 0, 2, 2, 1, 2, 3, 2, 2, 2, 3};
+int GroupOf(int tab) {
+    static std::string was = "?";
+    static int g[kTabCount];
+    if (was != g_cfg.menuGroups) {
+        was = g_cfg.menuGroups;
+        std::copy(std::begin(kTabGroup), std::end(kTabGroup), g);
+        for (const char* p = was.c_str(); *p;) {
+            char* e; long i = strtol(p, &e, 10);
+            if (e == p || *e != ':') { ++p; continue; }
+            p = e + 1;
+            long to = strtol(p, &e, 10);
+            if (e != p && i >= 0 && i < kTabCount && to >= 0 && to < kGroupCount) g[i] = (int)to;
+            p = e;
+        }
+    }
+    return tab >= 0 && tab < kTabCount ? g[tab] : 0;
+}
+void MoveToGroup(int tab, int to) {
+    std::string s;
+    for (int i = 0; i < kTabCount; ++i) { int g = i == tab ? to : GroupOf(i); if (g != kTabGroup[i]) s += (s.empty() ? "" : ",") + std::to_string(i) + ":" + std::to_string(g); }
+    g_cfg.menuGroups = s;
+    ConfigMarkDirty();
+}
+const char* GroupName(int g) { return g_cfg.menuGroupName[g].empty() ? kGroups[g].name : g_cfg.menuGroupName[g].c_str(); }
+// The tabs that are shown, group by group, inside a group in the user's order. The one with these settings cannot be hidden.
 const std::vector<int>& TabList() {
     static std::vector<int> v;
-    static std::string order = "?";
+    static std::string order = "?", groups = "?";
     static int hide = -1;
-    if (order == g_cfg.menuOrder && hide == g_cfg.menuHide) return v;
-    order = g_cfg.menuOrder; hide = g_cfg.menuHide;
+    if (order == g_cfg.menuOrder && hide == g_cfg.menuHide && groups == g_cfg.menuGroups) return v;
+    order = g_cfg.menuOrder; hide = g_cfg.menuHide; groups = g_cfg.menuGroups;
     v.clear();
     std::vector<int> all;
     auto add = [&](int i) { if (i >= 0 && i < kTabCount && std::find(all.begin(), all.end(), i) == all.end()) all.push_back(i); };
     for (const char* p = order.c_str(); *p;) { char* e; long i = strtol(p, &e, 10); if (e == p) { ++p; continue; } add((int)i); p = e; }
-    if (std::find(all.begin(), all.end(), kTabHome) == all.end()) all.insert(all.begin(), kTabHome);      // first, unless the user moved it
+    for (int i : {kTabRoute, kTabFind, kTabMap, kTabTrain}) if (order.empty()) add(i);       // the usual order of a group is not the order of the numbers
     for (int i = 0; i < kTabCount; ++i) add(i);
+    std::stable_sort(all.begin(), all.end(), [](int a, int b) { return GroupOf(a) < GroupOf(b); });
     for (int i : all) if (i == kTabTheme || !(hide >> i & 1)) v.push_back(i);
     return v;
 }
@@ -1043,6 +1092,7 @@ void TabClient() {
 #include "ui_theme.inl"
 #include "ui_world.inl"
 #include "ui_wm.inl"
+#include "ui_guide.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1064,47 +1114,99 @@ void DrawTab(int i) {
     case kTabAuto: TabAuto(); break;
     case kTabStats: TabStats(); break;
     case kTabWm: TabWatermark(); break;
+    case kTabFind: TabFind(); break;
+    case kTabRoute: TabRoute(); break;
+    case kTabTrain: TabTrain(); break;
+    case kTabOver: TabOverlay(); break;
     }
 }
 
 #include "ui_decor.inl"
 
 // ------------------------------------------------------------------ main menu window
-// Tabs in a row at the top (menu style 2). Only the open one shows its name.
-void DrawTopTabs(ImDrawList* dl, ImVec2 a, ImVec2 b) {
-    float h = 38 * S, gap = 4 * S, x0 = a.x + 20 * S, room = b.x - a.x - 40 * S;
-    float nameW = TextSize(F_Semi, kTabs[g_cfg.tab].name).x + 12 * S;
-    const std::vector<int>& tabs = TabList();
-    const int n = (int)tabs.size();
-    float cell = std::clamp((room - nameW - gap * (n - 1)) / n, 26 * S, 58 * S);
-    float x = x0;
-    for (int i : tabs) {
-        char id[16]; snprintf(id, sizeof id, "##tab%d", i);
-        float sel = Anim(ImHashStr(id) + 7, g_cfg.tab == i ? 1.f : 0.f, 14.f);
-        float w = cell + (TextSize(F_Semi, kTabs[i].name).x + 12 * S) * sel;
-        ImVec2 p(x, a.y + 68 * S), q(x + w, p.y + h);
-        ImGui::SetCursorScreenPos(p);
-        if (ImGui::InvisibleButton(id, ImVec2(w, h))) { g_cfg.tab = i; ConfigMarkDirty(); }
-        bool hov = ImGui::IsItemHovered();
-        float hv = Anim(ImHashStr(id), hov ? 1.f : 0.f, 16.f);
-        dl->AddRectFilled(p, q, A(LerpCol(RGBA(255, 255, 255, 0.03f + 0.04f * hv), Accent(0.15f), sel)), 10 * S);
-        if (sel > 0.01f) dl->AddRectFilled(ImVec2(p.x + 10 * S, q.y - 2 * S), ImVec2(q.x - 10 * S, q.y), A(Accent(sel)), 1 * S);
-        DrawIcon(dl, kTabs[i].icon, ImVec2(p.x + cell * 0.5f, p.y + h * 0.5f), 8 * S, A(LerpCol(LerpCol(C_DIM, C_TEXT, hv * 0.6f), Accent(), sel)));
-        if (sel > 0.05f) {
-            dl->PushClipRect(p, q, true);
-            Text(dl, F_Semi, ImVec2(p.x + cell - 4 * S, p.y + (h - F_Semi->FontSize) * 0.5f), WithAlpha(C_TEXT, sel), kTabs[i].name);
-            dl->PopClipRect();
-        }
-        if (hov && g_cfg.tab != i) {
-            ImVec2 ts = TextSize(F_Small, kTabs[i].name), t0((p.x + q.x - ts.x) * 0.5f - 8 * S, q.y + 5 * S);
-            ImDrawList* fg = ImGui::GetForegroundDrawList();
-            fg->AddRectFilled(t0, ImVec2(t0.x + ts.x + 16 * S, t0.y + ts.y + 8 * S), A(RGBA(8, 9, 12, 0.95f)), 6 * S);
-            Text(fg, F_Small, ImVec2(t0.x + 8 * S, t0.y + 4 * S), C_TEXT, kTabs[i].name);
-        }
-        x += w + gap;
+// ---- tabs at the top (menu style 2): the groups in the first row, the tabs of the open group in the second, every one with its name
+int g_groupLast[kGroupCount] = {-1, -1, -1, -1, -1};      // the tab last used in each group
+
+bool TopTab(ImDrawList* dl, const char* id, ImVec2 p, ImVec2 q, const char* name, Icon icon, bool open, int look) {
+    ImGui::SetCursorScreenPos(p);
+    bool click = ImGui::InvisibleButton(id, ImVec2(q.x - p.x, q.y - p.y));
+    float hv = Anim(ImHashStr(id), ImGui::IsItemHovered() ? 1.f : 0.f, 16.f), sel = Anim(ImHashStr(id) + 7, open ? 1.f : 0.f, 14.f);
+    const float w = q.x - p.x, h = q.y - p.y, r = std::min(CardR(-1), h * 0.5f);
+    ImU32 back = RGBA(255, 255, 255, 0.035f + 0.045f * hv), ink = LerpCol(LerpCol(C_DIM, C_TEXT, 0.35f + 0.65f * hv), C_TEXT, sel), mark = LerpCol(ink, Accent(), sel);
+    if (look == 1) {                                        // lines
+        if (hv > 0.01f) dl->AddRectFilled(p, q, A(RGBA(255, 255, 255, 0.04f * hv)), r);
+        dl->AddRectFilled(ImVec2(p.x + 4 * S, q.y - 2 * S), ImVec2(q.x - 4 * S, q.y), A(LerpCol(RGBA(255, 255, 255, 0.08f), Accent(), sel)), S);
+    } else if (look == 2) {                                 // filled
+        dl->AddRectFilled(p, q, A(LerpCol(back, AccentMix(0.05f * hv), sel)), r);
+        ink = LerpCol(ink, OnAccent(), sel); mark = ink;
+    } else {                                                // plates
+        dl->AddRectFilled(p, q, A(LerpCol(back, Accent(0.16f), sel)), r);
+        dl->AddRect(p, q, A(LerpCol(RGBA(255, 255, 255, 0.05f), Accent(0.55f), sel)), r);
     }
+    ImFont* f = F_Semi;
+    float tw = TextSize(f, name).x, ic = g_cfg.menuIcons ? 24 * S : 0.f;
+    if (tw + ic > w - 12 * S) { f = F_Small; tw = TextSize(f, name).x; }
+    if (tw + ic > w - 12 * S) ic = 0.f;                     // the name matters more than the picture
+    float x = p.x + (w - std::min(tw + ic, w - 8 * S)) * 0.5f;
+    if (ic > 0) DrawIcon(dl, icon, ImVec2(x + 8 * S, p.y + h * 0.5f), 7.5f * S, A(mark));
+    TextFit(dl, f, ImVec2(x + ic, p.y + (h - f->FontSize) * 0.5f), ink, name, w - 8 * S);
+    return click;
 }
 
+// Returns the height of the rows.
+float DrawTopTabs(ImDrawList* dl, ImVec2 a, ImVec2 b) {
+    const std::vector<int>& tabs = TabList();
+    const float h = g_cfg.menuTabH * S, gap = 6 * S, x0 = a.x + 20 * S, room = b.x - a.x - 40 * S, y0 = a.y + 66 * S;
+    const int look = g_cfg.menuTabLook;
+    int go = -1;
+    float used;
+    if (g_cfg.menuRows == 1) {                              // everything at once
+        const int n = (int)tabs.size(), cols = std::clamp((int)((room + gap) / (118 * S + gap)), 1, std::max(1, n)), rows = (n + cols - 1) / cols;
+        const float w = (room - gap * (cols - 1)) / cols, hh = std::min(h, 34 * S);
+        for (int k = 0; k < n; ++k) {
+            char id[16]; snprintf(id, sizeof id, "##tab%d", tabs[k]);
+            ImVec2 p(x0 + (k % cols) * (w + gap), y0 + (k / cols) * (hh + gap));
+            if (TopTab(dl, id, p, ImVec2(p.x + w, p.y + hh), kTabs[tabs[k]].name, kTabs[tabs[k]].icon, g_cfg.tab == tabs[k], look)) go = tabs[k];
+        }
+        used = rows * (hh + gap);
+    } else {
+        const int cur = GroupOf(g_cfg.tab);
+        g_groupLast[cur] = g_cfg.tab;
+        std::vector<int> groups, mine;
+        for (int i : tabs) { int g = GroupOf(i); if (groups.empty() || groups.back() != g) groups.push_back(g); if (g == cur) mine.push_back(i); }
+        const int n = (int)groups.size();
+        // the widths follow the names, the row is always full
+        std::vector<float> w; float sum = 0;
+        for (int g : groups) { w.push_back(TextSize(F_Semi, GroupName(g)).x + (g_cfg.menuIcons ? 46 : 28) * S); sum += w.back(); }
+        const float extra = (room - gap * (n - 1) - sum) / n, squeeze = (room - gap * (n - 1)) / std::max(1.f, sum);
+        float x = x0;
+        for (int k = 0; k < n; ++k) {
+            const int g = groups[k];
+            const float cw = extra >= 0 ? w[k] + extra : w[k] * squeeze;
+            char id[16]; snprintf(id, sizeof id, "##grp%d", g);
+            if (TopTab(dl, id, ImVec2(x, y0), ImVec2(x + cw, y0 + h), GroupName(g), kGroups[g].icon, g == cur, look) && g != cur) {
+                go = g_groupLast[g];
+                if (std::find(tabs.begin(), tabs.end(), go) == tabs.end() || GroupOf(go) != g) go = *std::find_if(tabs.begin(), tabs.end(), [&](int i) { return GroupOf(i) == g; });
+            }
+            x += cw + gap;
+        }
+        used = h + gap;
+        static float second = 0.f;                          // a group of one tab needs no second row
+        second = Approach(second, mine.size() > 1 ? 1.f : 0.f, 16.f);
+        if (mine.size() > 1) {
+            const int m = (int)mine.size(), cols = std::clamp((int)((room + gap) / (92 * S + gap)), 1, m), rows = (m + cols - 1) / cols;
+            const float hh = std::max(28 * S, h - 4 * S), cw = (room - gap * (cols - 1)) / cols, y1 = y0 + h + gap;
+            for (int k = 0; k < m; ++k) {
+                char id[16]; snprintf(id, sizeof id, "##tab%d", mine[k]);
+                ImVec2 p(x0 + (k % cols) * (cw + gap), y1 + (k / cols) * (hh + gap));
+                if (TopTab(dl, id, p, ImVec2(p.x + cw, p.y + hh), kTabs[mine[k]].name, kTabs[mine[k]].icon, g_cfg.tab == mine[k], look == 2 ? 0 : look)) go = mine[k];
+            }
+            used += rows * (hh + gap) * second;
+        }
+    }
+    if (go >= 0 && go != g_cfg.tab) { g_cfg.tab = go; ConfigMarkDirty(); }
+    return used;
+}
 void DrawMenu(ImVec2 disp) {
     float target = g_open ? 1.f : 0.f;
     g_openAnim = g_cfg.menuAnim == 3 ? target : Approach(g_openAnim, target, 13.f);
@@ -1188,29 +1290,44 @@ void DrawMenu(ImVec2 disp) {
     Text(dl, F_Small, ImVec2(lp.x + 42 * S, lp.y + 21 * S), C_DIM, "Granny Legacy · v" ZEN_VERSION);
 
     // ---- tabs
-    if (g_lastTab != g_cfg.tab) { if (g_lastTab >= 0) g_contentAnim = 0.f; else g_tabAnim = (float)tabAt; g_lastTab = g_cfg.tab; }
-    if (top) DrawTopTabs(dl, a, b);
-    // the rows shrink when the window is too low for all tabs
-    float ty0 = a.y + 96 * S, tabGap = 4 * S;
-    float room = b.y - ty0 - (g_cfg.menuStatus ? 52 : 16) * S;
-    float th = std::clamp(room / tabN - tabGap, 18 * S, 44 * S);
-    if (th < 30 * S) tabGap = std::max(0.f, room / tabN - th);
-    g_tabAnim = Approach(g_tabAnim, (float)tabAt, 16.f);
-    float iy = ty0 + g_tabAnim * (th + tabGap);
-    if (!top) dl->AddRectFilled(ImVec2(sx + 12 * S, iy), ImVec2(sx + side - 12 * S, iy + th), A(Accent(0.13f)), CardR(-1));
-    if (!top) dl->AddRectFilled(ImVec2(sx + 12 * S, iy + th * 0.27f), ImVec2(sx + 15 * S, iy + th * 0.73f), A(Accent()), 2 * S);
-    for (int k = 0; k < tabN && !top; ++k) {
-        const int i = tabs[k];
-        float y = ty0 + k * (th + tabGap);
-        ImGui::SetCursorScreenPos(ImVec2(sx + 12 * S, y));
-        char id[16]; snprintf(id, sizeof id, "##tab%d", i);
-        if (ImGui::InvisibleButton(id, ImVec2(side - 24 * S, th))) { g_cfg.tab = i; ConfigMarkDirty(); }
-        float hv = Anim(ImHashStr(id), ImGui::IsItemHovered() ? 1.f : 0.f, 16.f);
-        float sel = Anim(ImHashStr(id) + 7, g_cfg.tab == i ? 1.f : 0.f, 14.f);
-        if (hv > 0.01f && g_cfg.tab != i) dl->AddRectFilled(ImVec2(sx + 12 * S, y), ImVec2(sx + side - 12 * S, y + th), A(RGBA(255, 255, 255, 0.035f * hv)), CardR(-1));
-        ImU32 ic = LerpCol(LerpCol(C_DIM, C_TEXT, hv * 0.6f), Accent(), sel);
-        if (g_cfg.menuIcons) DrawIcon(dl, kTabs[i].icon, ImVec2(sx + 38 * S + hv * 2 * S, y + th * 0.5f), 8 * S, A(ic));
-        Text(dl, F_Semi, ImVec2(sx + (g_cfg.menuIcons ? 58 : 30) * S + hv * 2 * S, y + (th - F_Semi->FontSize) * 0.5f), LerpCol(LerpCol(C_DIM, C_TEXT, hv), C_TEXT, sel), kTabs[i].name);
+    if (g_lastTab != g_cfg.tab) { if (g_lastTab >= 0) g_contentAnim = 0.f; g_lastTab = g_cfg.tab; }
+    const float topH = top ? DrawTopTabs(dl, a, b) : 0.f;
+    if (!top) {
+        // the rows shrink when the window is too low for all tabs, the names of the groups leave first
+        int groups = 0;
+        auto head = [&](int k) { return (k == 0 || GroupOf(tabs[k]) != GroupOf(tabs[k - 1])) && k + 1 < tabN && GroupOf(tabs[k + 1]) == GroupOf(tabs[k]); };     // one tab needs no heading
+        for (int k = 0; k < tabN; ++k) groups += head(k);
+        const float ty0 = a.y + 90 * S + hang, room = b.y - ty0 - (g_cfg.menuStatus ? 52 : 16) * S;
+        float cap = g_cfg.menuGroupCaps && groups > 1 && (room - groups * 24 * S) / tabN >= 27 * S ? 24 * S : 0.f;
+        float tabGap = 3 * S, th = std::clamp((room - groups * cap) / tabN - tabGap, 12 * S, 42 * S);
+        if (th < 26 * S) tabGap = std::max(0.f, room / tabN - th);
+        std::vector<float> ys; float y = ty0;
+        for (int k = 0; k < tabN; ++k) {
+            if (cap > 0 && head(k)) {
+                TextFit(dl, F_Small, ImVec2(sx + 24 * S, y + (cap - F_Small->FontSize) * 0.6f), C_FAINT, GroupName(GroupOf(tabs[k])), side - 40 * S);
+                y += cap;
+            }
+            ys.push_back(y); y += th + tabGap;
+        }
+        static float at = -1.f;
+        at = at < 0 ? ys[tabAt] - a.y : Approach(at, ys[tabAt] - a.y, 16.f);
+        const float iy = a.y + at;
+        dl->AddRectFilled(ImVec2(sx + 12 * S, iy), ImVec2(sx + side - 12 * S, iy + th), A(Accent(0.13f)), CardR(-1));
+        dl->AddRectFilled(ImVec2(sx + 12 * S, iy + th * 0.27f), ImVec2(sx + 15 * S, iy + th * 0.73f), A(Accent()), 2 * S);
+        ImFont* tf = th < F_Semi->FontSize ? F_Small : F_Semi;
+        for (int k = 0; k < tabN; ++k) {
+            const int i = tabs[k];
+            y = ys[k];
+            ImGui::SetCursorScreenPos(ImVec2(sx + 12 * S, y));
+            char id[16]; snprintf(id, sizeof id, "##tab%d", i);
+            if (ImGui::InvisibleButton(id, ImVec2(side - 24 * S, th))) { g_cfg.tab = i; ConfigMarkDirty(); }
+            float hv = Anim(ImHashStr(id), ImGui::IsItemHovered() ? 1.f : 0.f, 16.f);
+            float sel = Anim(ImHashStr(id) + 7, g_cfg.tab == i ? 1.f : 0.f, 14.f);
+            if (hv > 0.01f && g_cfg.tab != i) dl->AddRectFilled(ImVec2(sx + 12 * S, y), ImVec2(sx + side - 12 * S, y + th), A(RGBA(255, 255, 255, 0.035f * hv)), CardR(-1));
+            ImU32 ic = LerpCol(LerpCol(C_DIM, C_TEXT, hv * 0.6f), Accent(), sel);
+            if (g_cfg.menuIcons) DrawIcon(dl, kTabs[i].icon, ImVec2(sx + 38 * S + hv * 2 * S, y + th * 0.5f), std::min(8 * S, th * 0.4f), A(ic));
+            Text(dl, tf, ImVec2(sx + (g_cfg.menuIcons ? 58 : 30) * S + hv * 2 * S, y + (th - tf->FontSize) * 0.5f), LerpCol(LerpCol(C_DIM, C_TEXT, hv), C_TEXT, sel), kTabs[i].name);
+        }
     }
     // ---- status at the bottom of the sidebar
     bool inGame, inMenu;
@@ -1226,7 +1343,7 @@ void DrawMenu(ImVec2 disp) {
     // ---- content
     g_contentAnim = Approach(g_contentAnim, 1.f, 12.f);
     float ce = EaseOut(g_contentAnim);
-    float cx = (right ? a.x : a.x + side) + 26 * S, cy = a.y + (top ? 90 : 24) * S + hang;
+    float cx = (right ? a.x : a.x + side) + 26 * S, cy = a.y + (top ? 32 * S + topH : 24 * S) + hang;
     float sa = g_alpha;
     g_alpha = e * ce;
     if (!top) Text(dl, F_Big, ImVec2(cx + (1 - ce) * 14 * S, cy), C_TEXT, kTabs[g_cfg.tab].name);
@@ -1419,7 +1536,7 @@ bool UiPauseActive() {
     return pause && !g_open && !g_disclaimerOpen;
 }
 
-bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabTime); }
+bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabTime || g_cfg.tab == kTabRoute || g_cfg.tab == kTabTrain); }
 void UiCancelKey() { g_bindCapture = -1; }
 bool UiKeyUsed(int vk) { return BindOwner(vk) >= 0; }
 void UiKeyDown(int vk) {
@@ -1456,6 +1573,7 @@ void UiFrame(float dt) {
     if (BlurReady()) BlurSettings(g_cfg.blurPower, g_cfg.blurSat);
     ProcessFileDialog();
     RulesSync();
+    GuideSync();
     if (!UiCapturingKey()) g_bindCapture = -1;
     if (!g_open && ThemePreviewActive()) {   // the menu was closed without a decision
         ThemePreviewEnd(false);
@@ -1471,7 +1589,9 @@ void UiFrame(float dt) {
     DrawWatermark(ImGui::GetForegroundDrawList(), disp);
     DrawPvp(ImGui::GetBackgroundDrawList(), disp);
     DrawWorld(ImGui::GetBackgroundDrawList(), disp);
+    DrawGuide(ImGui::GetBackgroundDrawList(), disp);
     DrawHud(ImGui::GetForegroundDrawList(), disp);
     DrawRadar(ImGui::GetForegroundDrawList(), disp);
+    DrawOverlays(ImGui::GetBackgroundDrawList(), disp);
     DrawToasts(ImGui::GetForegroundDrawList(), disp);
 }

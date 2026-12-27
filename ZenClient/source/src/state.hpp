@@ -17,7 +17,10 @@ enum ToastCat { TC_General = 0, TC_Configs, TC_Themes, TC_Game, TC_Count };
 enum BindAct { BA_Restart = 0, BA_Pause, BA_ToMenu,             // actions of the game's pause menu
                BA_God, BA_Invisible, BA_Freeze, BA_Fly, BA_Noclip, BA_Speed, BA_Fov, BA_Time,
                BA_FullBright, BA_Hitboxes, BA_Radar, BA_Hud, BA_Clean,
-               BA_Rewind, BA_Mark, BA_Return, BA_Count };
+               BA_Rewind, BA_Mark, BA_Return,
+               BA_StepNext, BA_StepBack, BA_Guide, BA_MomentSave, BA_MomentLoad, BA_Crosshair,
+               BA_Slot1, BA_Slot2, BA_Slot3, BA_Slot4, BA_Slot5, BA_Slot6, BA_Count };
+inline constexpr int kSlots = 6;
 
 struct Config {
     // Client
@@ -118,12 +121,17 @@ struct Config {
     int menuAnim = 0;              // 0 rise, 1 slide, 2 fade, 3 none
     int menuKey = 0;               // index into kMenuKeys (ui.cpp)
     bool menuStatus = true;        // game state in the sidebar
-    int menuStyle = 0;             // 0 window, 2 tabs on top, 3 side panel (1 was the list, gone in 3.0.2)
+    int menuStyle = 2;             // 2 tabs on top, 3 side panel (0 was the window, gone in 3.0.5; 1 the list, gone in 3.0.2)
     int menuDecor = 0;             // 0 none, 1 New Year, 2 Halloween, 3 sakura, 4 matrix, 5 space
     float menuDecorK = 1.f;        // how much of it
     bool menuSideRight = false;    // the tabs on the right side of the window
     int menuHide = 0;              // hidden tabs, bit per section
     std::string menuOrder;         // order of the tabs: "4,0,1", the rest follows as usual
+    // the tabs: groups of them in the first row, the tabs of the open group in the second
+    int menuRows = 0;              // 0 groups and their tabs, 1 all the tabs at once in several rows
+    float menuTabH = 38.f; int menuTabLook = 0;  // height of a tab; 0 plates, 1 lines, 2 filled
+    bool menuGroupCaps = true;     // names of the groups in the side panel
+    std::string menuGroups, menuGroupName[5];    // tabs moved to other groups "17:3,4:1"; own names of the groups
     int menuFont = 0;              // 0 Inter, then fonts of Windows (kMenuFonts in ui.cpp)
     float menuRow = 1.f, menuGap = 6.f;          // height of the rows, space between them
     int menuFill = 0;              // background: 0 one colour, 1 two colours
@@ -167,6 +175,28 @@ struct Config {
     bool autoOn = true; std::string autoRules;   // world::RulesText
     float autoSlow = 0.4f;         // time speed of the rule "slow down"
     bool senseOn = false; float senseDist = 15.f;
+    // ---- the pointer to the goal, routes
+    bool guideOn = true; int guideStyle = 0;     // 0 mark and arrow, 1 arrow, 2 mark
+    bool guideAccent = true, guideName = true, guideDist = true, guideLine = false;
+    float guideCol[3] = {1.f, 0.80f, 0.30f};
+    float guideSize = 1.f, guideAlpha = 1.f, guideRing = 0.16f;    // ring: distance of the arrow from the middle, part of the screen height
+    bool routeOn = true, routeAuto = true, routeEarly = true, routeTell = true;
+    std::string routeName; float routeReach = 2.f;
+    bool routePanel = true, routeTexts = true, routeCount = true;
+    int routePos = 1, routeNext = 3; float routeScale = 1.f, routeAlpha = 0.85f, routeOffY = 0.f;
+    // ---- training
+    int momentSlot = 0; bool momentFoes = true, momentItem = true;
+    int caughtAct = 0;             // after being caught: 0 nothing, 1 restart the run, 2 back to the moment
+    bool kitOn = false, kitDay = false; std::string kitItem, kitMark;
+    std::string slotItem[kSlots];
+    // ---- crosshair, keys and speed on the screen
+    bool crossOn = false, crossOutline = true, crossDot = false, crossAccent = false; int crossStyle = 0;    // 0 cross, 1 dot, 2 circle, 3 T, 4 square, 5 X
+    float crossSize = 7.f, crossThick = 2.f, crossGap = 4.f, crossAlpha = 1.f, crossCol[3] = {1.f, 1.f, 1.f};
+    bool keysOn = false, keysMove = true, keysExtra = true, keysMouse = true, keysAccent = true; int keysPos = 2, keysLook = 0;      // 0 plates, 1 outlines, 2 letters
+    float keysScale = 1.f, keysAlpha = 0.8f, keysRad = 8.f, keysOffX = 0.f, keysOffY = 0.f, keysCol[3] = {0.4f, 0.75f, 1.f};
+    std::string keysOwn = "E";
+    bool speedOn = false, speedTop = true, speedBar = true, speedAccent = true; int speedPos = 0;     // 0 under the crosshair, 1 at the bottom
+    float speedScale = 1.f, speedOff = 60.f, speedCol[3] = {1.f, 1.f, 1.f};
     // ---- watermark
     int wmPos = 0;                 // 0 top centre, 1 top left, 2 top right, 3 bottom left, 4 bottom centre, 5 bottom right
     int wmStyle = 0;               // 0 pill, 1 rectangle, 2 text only, 3 a capsule for each element, 4 a bar across the screen

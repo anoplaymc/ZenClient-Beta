@@ -91,9 +91,16 @@ void ThemeColors() {
 void ThemeWindow() {
     Config& c = g_cfg;
     SectionLabel("ВИД МЕНЮ");
-    int look = c.menuStyle ? c.menuStyle - 1 : 0;                  // the ids are 0, 2 and 3
-    if (SegRow("mstyle", "Вид", &look, {"Окно", "Вкладки сверху", "Панель сбоку"})) c.menuStyle = look ? look + 1 : 0;
-    if (c.menuStyle == 0 || c.menuStyle == 3) ToggleRow("msr", "Вкладки справа", nullptr, &c.menuSideRight, true);
+    int look = c.menuStyle == 3;                                   // the ids are 2 and 3
+    if (SegRow("mstyle", "Вид", &look, {"Вкладки сверху", "Панель сбоку"})) c.menuStyle = look ? 3 : 2;
+    if (c.menuStyle == 3) {
+        ToggleRow("msr", "Вкладки справа", nullptr, &c.menuSideRight, true);
+        ToggleRow("mgc", "Названия групп", nullptr, &c.menuGroupCaps, true);
+    } else {
+        SegRow("mrows", "Ряды вкладок", &c.menuRows, {"Группы и вкладки", "Все вкладки сразу"});
+        SegRow("mtl", "Вид вкладок", &c.menuTabLook, {"Плитки", "Линии", "Заливка"});
+        SliderRow("mth", "Высота вкладок", &c.menuTabH, 30.f, 50.f, "%.0f px");
+    }
     SegRow("mdeco", "Украшение", &c.menuDecor, {"Нет", "Новый год", "Хэллоуин", "Сакура", "Матрица", "Космос"});
     if (c.menuDecor) PctRow("mdecok", "Сколько украшений", &c.menuDecorK, 0.2f, 2.f);
     SectionLabel("РАЗМЕРЫ");
@@ -103,7 +110,7 @@ void ThemeWindow() {
     }
     SliderRow("mw", "Ширина окна", &c.menuW, 640.f, 1300.f, "%.0f px");
     SliderRow("mh", "Высота окна", &c.menuH, 440.f, 950.f, "%.0f px");
-    SliderRow("ms", "Ширина боковой панели", &c.menuSide, 150.f, 300.f, "%.0f px");
+    if (c.menuStyle == 3) SliderRow("ms", "Ширина боковой панели", &c.menuSide, 150.f, 300.f, "%.0f px");
     SliderRow("mr", "Скругление углов окна", &c.menuRadius, 0.f, 32.f, "%.0f px");
     SectionLabel("КРАЯ И ФОН");
     PctRow("op", "Непрозрачность меню", &c.opacity, 0.6f, 1.f);
@@ -112,7 +119,7 @@ void ThemeWindow() {
     PctRow("msh", "Тень окна", &c.menuShadow, 0.f, 2.f);
     PctRow("mdim", "Затемнение игры под меню", &c.menuDim, 0.f, 0.9f);
     ToggleRow("mgl", "Светящаяся линия сверху", nullptr, &c.menuGlow, true);
-    ToggleRow("mst", "Статус игры в боковой панели", nullptr, &c.menuStatus, true);
+    ToggleRow("mst", "Статус игры в меню", nullptr, &c.menuStatus, true);
     ImGui::Dummy(ImVec2(0, 4 * S));
     SectionLabel("АНИМАЦИИ");
     ToggleRow("anim", "Анимации", "Плавные переходы, появления и переключатели", &c.animations);
@@ -177,26 +184,32 @@ void ThemeBlur() {
 // Order and visibility of the tabs.
 void ThemeTabs() {
     Config& c = g_cfg;
-    SectionLabel("ВКЛАДКИ МЕНЮ: ПОРЯДОК И ВИДИМОСТЬ");
     std::vector<int> all;                        // the hidden ones keep their places too
     { int hide = c.menuHide; c.menuHide = 0; all = TabList(); c.menuHide = hide; }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float w = ImGui::GetContentRegionAvail().x, h = 42 * S, bw = 30 * S, pad = 12 * S;
+    const float w = ImGui::GetContentRegionAvail().x, h = 44 * S, bw = 32 * S, gw = std::clamp(w * 0.24f, 90 * S, 150 * S);
     int from = -1, to = -1;
     for (int k = 0; k < (int)all.size(); ++k) {
-        const int i = all[k];
+        const int i = all[k], g = GroupOf(i);
+        if (k == 0 || GroupOf(all[k - 1]) != g) SectionLabel(GroupName(g));
         bool on = i == kTabTheme || !(c.menuHide >> i & 1);
         ImVec2 p = ImGui::GetCursorScreenPos();
         Card(dl, p, ImVec2(p.x + w, p.y + h), 0.f, false, 11.f);
         DrawIcon(dl, kTabs[i].icon, ImVec2(p.x + 24 * S, p.y + h * 0.5f), 7 * S, A(on ? Accent() : C_FAINT));
-        TextFit(dl, F_Semi, ImVec2(p.x + 42 * S, p.y + (h - F_Semi->FontSize) * 0.5f), on ? C_TEXT : C_FAINT, kTabs[i].name, w - 42 * S - 2 * bw - 80 * S);
+        float x = p.x + w - 52 * S;
+        const ImVec2 sp(x, p.y + (h - 22 * S) * 0.5f);
+        x -= 12 * S + bw; const float xd = x;
+        x -= 6 * S + bw; const float xu = x;
+        x -= 6 * S + gw; const float xg = x;
+        TextFit(dl, F_Semi, ImVec2(p.x + 42 * S, p.y + (h - F_Semi->FontSize) * 0.5f), on ? C_TEXT : C_FAINT, kTabs[i].name, xg - p.x - 50 * S);
         ImGui::PushID(3000 + i);
-        ImGui::SetCursorScreenPos(ImVec2(p.x + w - pad - 40 * S - 2 * bw - 16 * S, p.y + 6 * S));
-        if (Button("up", "↑", ImVec2(bw, h - 12 * S), false, F_Body) && k > 0) { from = k; to = k - 1; }
-        ImGui::SetCursorScreenPos(ImVec2(p.x + w - pad - 40 * S - bw - 10 * S, p.y + 6 * S));
-        if (Button("dn", "↓", ImVec2(bw, h - 12 * S), false, F_Body) && k + 1 < (int)all.size()) { from = k; to = k + 1; }
+        ImGui::SetCursorScreenPos(ImVec2(xg, p.y + 6 * S));
+        if (Button("grp", GroupName(g), ImVec2(gw, h - 12 * S), false, F_Small)) MoveToGroup(i, (g + 1) % kGroupCount);
+        ImGui::SetCursorScreenPos(ImVec2(xu, p.y + 6 * S));
+        if (Button("up", "↑", ImVec2(bw, h - 12 * S), false, F_Body) && k > 0 && GroupOf(all[k - 1]) == g) { from = k; to = k - 1; }
+        ImGui::SetCursorScreenPos(ImVec2(xd, p.y + 6 * S));
+        if (Button("dn", "↓", ImVec2(bw, h - 12 * S), false, F_Body) && k + 1 < (int)all.size() && GroupOf(all[k + 1]) == g) { from = k; to = k + 1; }
         if (i != kTabTheme) {
-            ImVec2 sp(p.x + w - pad - 40 * S, p.y + (h - 22 * S) * 0.5f);
             ImGui::SetCursorScreenPos(sp);
             if (ImGui::InvisibleButton("##vis", ImVec2(40 * S, 22 * S))) { c.menuHide ^= 1 << i; ConfigMarkDirty(); }
             Switch(dl, sp, Anim(ImGui::GetID("t"), on ? 1.f : 0.f, 14.f), ImGui::IsItemHovered() ? 1.f : 0.f);
@@ -211,10 +224,15 @@ void ThemeTabs() {
         for (int i : all) c.menuOrder += (c.menuOrder.empty() ? "" : ",") + std::to_string(i);
         ConfigMarkDirty();
     }
+    SectionLabel("НАЗВАНИЯ ГРУПП");
+    for (int g = 0; g < kGroupCount; ++g) {
+        char id[8]; snprintf(id, sizeof id, "mgn%d", g);
+        if (TextRow(id, kGroups[g].name, &c.menuGroupName[g], "как обычно")) c.menuGroupName[g] = guide::Clean(c.menuGroupName[g], 40);
+    }
     ImGui::Dummy(ImVec2(0, 4 * S));
-    if (Button("tabdef", "Как было", ImVec2(150 * S, 36 * S), false, F_Body)) { c.menuOrder.clear(); c.menuHide = 0; ConfigMarkDirty(); }
+    if (Button("tabdef", "Как было", ImVec2(150 * S, 36 * S), false, F_Body)) { c.menuOrder.clear(); c.menuGroups.clear(); for (auto& n : c.menuGroupName) n.clear(); c.menuHide = 0; ConfigMarkDirty(); }
     ImGui::Dummy(ImVec2(0, 4 * S));
-    Note("Вкладку «Тема» спрятать нельзя: через неё возвращаются остальные. Функции спрятанных вкладок продолжают работать.");
+    Note("Кнопка с названием группы переносит вкладку в следующую группу. Вкладку «Тема» спрятать нельзя: через неё возвращаются остальные. Функции спрятанных вкладок продолжают работать.");
 }
 
 void TabTheme() {

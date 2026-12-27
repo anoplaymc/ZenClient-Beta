@@ -64,6 +64,14 @@ const BindInfo kBinds[BA_Count] = {
     {"bind_rewind", "Перемотка назад", "Держите клавишу, чтобы вернуться по своему пути", nullptr},
     {"bind_mark", "Поставить метку", "Запоминает место, где вы стоите", nullptr},
     {"bind_return", "К последней метке", "Мгновенно возвращает на последнюю метку", nullptr},
+    {"bind_step_next", "Следующий шаг маршрута", nullptr, nullptr},
+    {"bind_step_back", "Предыдущий шаг маршрута", nullptr, nullptr},
+    {"bind_guide", "Проводник к цели", nullptr, &Config::guideOn},
+    {"bind_moment_save", "Сохранить момент", "Место, враги и предмет в руках", nullptr},
+    {"bind_moment_load", "Вернуться к моменту", "К выбранному во вкладке «Тренировка»", nullptr},
+    {"bind_crosshair", "Прицел", nullptr, &Config::crossOn},
+    {"bind_slot1", "Быстрый предмет 1", nullptr, nullptr}, {"bind_slot2", "Быстрый предмет 2", nullptr, nullptr}, {"bind_slot3", "Быстрый предмет 3", nullptr, nullptr},
+    {"bind_slot4", "Быстрый предмет 4", nullptr, nullptr}, {"bind_slot5", "Быстрый предмет 5", nullptr, nullptr}, {"bind_slot6", "Быстрый предмет 6", nullptr, nullptr},
 };
 
 bool KeyBindable(int vk) {
@@ -307,11 +315,13 @@ Entry g_entries[] = {
     {"menu_desc", 'b', &g_cfg.menuDesc},
     {"menu_icons", 'b', &g_cfg.menuIcons},
     {"menu_glow", 'b', &g_cfg.menuGlow},
-    {"menu_style", 'i', &g_cfg.menuStyle, 0, 3},
+    {"menu_style", 'i', &g_cfg.menuStyle, 0, 3}, {"menu_rows", 'i', &g_cfg.menuRows, 0, 1}, {"menu_tab_h", 'f', &g_cfg.menuTabH, 30.f, 50.f}, {"menu_tab_look", 'i', &g_cfg.menuTabLook, 0, 2},
+    {"menu_group_caps", 'b', &g_cfg.menuGroupCaps}, {"menu_groups", 's', &g_cfg.menuGroups}, {"menu_group0", 's', &g_cfg.menuGroupName[0]}, {"menu_group1", 's', &g_cfg.menuGroupName[1]},
+    {"menu_group2", 's', &g_cfg.menuGroupName[2]}, {"menu_group3", 's', &g_cfg.menuGroupName[3]}, {"menu_group4", 's', &g_cfg.menuGroupName[4]},
     {"menu_decor", 'i', &g_cfg.menuDecor, 0, 5},
     {"menu_decor_k", 'f', &g_cfg.menuDecorK, 0.2f, 2.f},
     {"menu_side_right", 'b', &g_cfg.menuSideRight},
-    {"menu_hide", 'i', &g_cfg.menuHide, 0, 131071},
+    {"menu_hide", 'i', &g_cfg.menuHide, 0, 2097151},
     {"menu_order", 's', &g_cfg.menuOrder},
     {"menu_font", 'i', &g_cfg.menuFont, 0, 6},
     {"menu_row", 'f', &g_cfg.menuRow, 0.85f, 1.4f},
@@ -365,6 +375,25 @@ Entry g_entries[] = {
     {"auto_slow", 'f', &g_cfg.autoSlow, 0.1f, 0.9f},
     {"sense_on", 'b', &g_cfg.senseOn},
     {"sense_dist", 'f', &g_cfg.senseDist, 5.f, 40.f},
+    // the pointer, routes, training
+    {"guide_on", 'b', &g_cfg.guideOn}, {"guide_style", 'i', &g_cfg.guideStyle, 0, 2}, {"guide_accent", 'b', &g_cfg.guideAccent}, {"guide_name", 'b', &g_cfg.guideName},
+    {"guide_dist", 'b', &g_cfg.guideDist}, {"guide_line", 'b', &g_cfg.guideLine}, COL3("guide_col", g_cfg.guideCol), {"guide_size", 'f', &g_cfg.guideSize, 0.6f, 2.f},
+    {"guide_alpha", 'f', &g_cfg.guideAlpha, 0.2f, 1.f}, {"guide_ring", 'f', &g_cfg.guideRing, 0.06f, 0.42f},
+    {"route_on", 'b', &g_cfg.routeOn}, {"route_auto", 'b', &g_cfg.routeAuto}, {"route_early", 'b', &g_cfg.routeEarly}, {"route_tell", 'b', &g_cfg.routeTell},
+    {"route_name", 's', &g_cfg.routeName}, {"route_reach", 'f', &g_cfg.routeReach, 1.f, 6.f}, {"route_panel", 'b', &g_cfg.routePanel}, {"route_texts", 'b', &g_cfg.routeTexts},
+    {"route_count", 'b', &g_cfg.routeCount}, {"route_pos", 'i', &g_cfg.routePos, 0, 3}, {"route_next", 'i', &g_cfg.routeNext, 0, 8}, {"route_scale", 'f', &g_cfg.routeScale, 0.7f, 1.8f},
+    {"route_alpha", 'f', &g_cfg.routeAlpha, 0.f, 1.f}, {"route_off_y", 'f', &g_cfg.routeOffY, 0.f, 600.f},
+    {"moment_slot", 'i', &g_cfg.momentSlot, 0, 2}, {"moment_foes", 'b', &g_cfg.momentFoes}, {"moment_item", 'b', &g_cfg.momentItem}, {"caught_act", 'i', &g_cfg.caughtAct, 0, 2},
+    {"kit_on", 'b', &g_cfg.kitOn}, {"kit_day", 'b', &g_cfg.kitDay}, {"kit_item", 's', &g_cfg.kitItem}, {"kit_mark", 's', &g_cfg.kitMark},
+    {"slot1", 's', &g_cfg.slotItem[0]}, {"slot2", 's', &g_cfg.slotItem[1]}, {"slot3", 's', &g_cfg.slotItem[2]}, {"slot4", 's', &g_cfg.slotItem[3]}, {"slot5", 's', &g_cfg.slotItem[4]}, {"slot6", 's', &g_cfg.slotItem[5]},
+    // crosshair, keys, speed
+    {"cross_on", 'b', &g_cfg.crossOn}, {"cross_style", 'i', &g_cfg.crossStyle, 0, 5}, {"cross_outline", 'b', &g_cfg.crossOutline}, {"cross_dot", 'b', &g_cfg.crossDot}, {"cross_accent", 'b', &g_cfg.crossAccent},
+    {"cross_size", 'f', &g_cfg.crossSize, 1.f, 40.f}, {"cross_thick", 'f', &g_cfg.crossThick, 1.f, 8.f}, {"cross_gap", 'f', &g_cfg.crossGap, 0.f, 24.f}, {"cross_alpha", 'f', &g_cfg.crossAlpha, 0.1f, 1.f}, COL3("cross_col", g_cfg.crossCol),
+    {"keys_on", 'b', &g_cfg.keysOn}, {"keys_move", 'b', &g_cfg.keysMove}, {"keys_extra", 'b', &g_cfg.keysExtra}, {"keys_mouse", 'b', &g_cfg.keysMouse}, {"keys_accent", 'b', &g_cfg.keysAccent},
+    {"keys_pos", 'i', &g_cfg.keysPos, 0, 3}, {"keys_look", 'i', &g_cfg.keysLook, 0, 2}, {"keys_scale", 'f', &g_cfg.keysScale, 0.6f, 2.f}, {"keys_alpha", 'f', &g_cfg.keysAlpha, 0.1f, 1.f},
+    {"keys_rad", 'f', &g_cfg.keysRad, 0.f, 20.f}, {"keys_off_x", 'f', &g_cfg.keysOffX, 0.f, 1600.f}, {"keys_off_y", 'f', &g_cfg.keysOffY, 0.f, 900.f}, COL3("keys_col", g_cfg.keysCol), {"keys_own", 's', &g_cfg.keysOwn},
+    {"speed_on", 'b', &g_cfg.speedOn}, {"speed_top", 'b', &g_cfg.speedTop}, {"speed_bar", 'b', &g_cfg.speedBar}, {"speed_accent", 'b', &g_cfg.speedAccent}, {"speed_pos", 'i', &g_cfg.speedPos, 0, 1},
+    {"speed_scale", 'f', &g_cfg.speedScale, 0.6f, 2.5f}, {"speed_off", 'f', &g_cfg.speedOff, 20.f, 400.f}, COL3("speed_col", g_cfg.speedCol),
     // hitboxes
     {"esp_npc_mask", 'i', &g_cfg.espNpcMask},
     {"esp_npc_dist", 'f', &g_cfg.espNpcDist, 5.f, 300.f},
@@ -392,6 +421,8 @@ Entry g_entries[] = {
     BIND("restart", BA_Restart), BIND("pause", BA_Pause), BIND("to_menu", BA_ToMenu), BIND("god", BA_God), BIND("invisible", BA_Invisible),
     BIND("freeze", BA_Freeze), BIND("fly", BA_Fly), BIND("noclip", BA_Noclip), BIND("speed", BA_Speed), BIND("fov", BA_Fov), BIND("time", BA_Time),
     BIND("full_bright", BA_FullBright), BIND("hitboxes", BA_Hitboxes), BIND("radar", BA_Radar), BIND("hud", BA_Hud), BIND("clean", BA_Clean), BIND("rewind", BA_Rewind), BIND("mark", BA_Mark), BIND("return", BA_Return),
+    BIND("step_next", BA_StepNext), BIND("step_back", BA_StepBack), BIND("guide", BA_Guide), BIND("moment_save", BA_MomentSave), BIND("moment_load", BA_MomentLoad), BIND("crosshair", BA_Crosshair),
+    BIND("slot1", BA_Slot1), BIND("slot2", BA_Slot2), BIND("slot3", BA_Slot3), BIND("slot4", BA_Slot4), BIND("slot5", BA_Slot5), BIND("slot6", BA_Slot6),
 #undef BIND
     {"bind_confirm", 'b', &g_cfg.bindConfirm},
     {"bind_toast", 'b', &g_cfg.bindToast},
@@ -449,9 +480,9 @@ static void ConfigSanitize(Config& c) {
     if (!(c.animSpeed >= 0.25f && c.animSpeed <= 3.f)) c.animSpeed = 1.f;
     if (!(c.fbStrength >= 0.1f && c.fbStrength <= 3.f)) c.fbStrength = 1.f;
     for (float& x : c.accent) if (!(x >= 0 && x <= 1)) x = 0.5f;
-    if (c.tab < 0 || c.tab > 16) c.tab = 0;
+    if (c.tab < 0 || c.tab > 20) c.tab = 0;
     if (c.autoRules.size() > 600) c.autoRules.clear();
-    if (c.menuStyle == 1) c.menuStyle = 0;             // the list is gone
+    if (c.menuStyle < 2) c.menuStyle = 2;              // the window and the list are gone
     for (auto& e : g_entries) {
         if (!(e.lo < e.hi)) continue;
         if (e.type == 'f') { float& v = *static_cast<float*>(In(c, e)); v = v == v ? std::clamp(v, e.lo, e.hi) : e.lo; }
@@ -829,11 +860,20 @@ static std::string SettingLabel(const std::string& key) {
         {"hud_on", "Информационная панель"}, {"radar_on", "Радар"}, {"accent", "Акцентный цвет"}};
     if (auto it = exact.find(key); it != exact.end()) return it->second;
     static const std::pair<const char*, const char*> prefix[] = {{"cui_", "Интерфейс"}, {"accent_", "Акцент"}, {"menu_", "Меню"}, {"wm_", "Водяной знак"},
-        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}};
+        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
+        {"moment_", "Моменты"}, {"caught_", "Тренировка"}, {"kit_", "Старт забега"}, {"slot", "Быстрые предметы"}, {"cross_", "Прицел"}, {"keys_", "Клавиши на экране"}, {"speed_", "Скорость на экране"}};
     static const std::map<std::string, const char*> names = {
         {"menu_w", "ширина"}, {"menu_h", "высота"}, {"menu_side", "ширина боковой панели"}, {"menu_radius", "скругление"}, {"menu_dim", "затемнение игры"},
         {"menu_bg", "цвет фона"}, {"menu_anim", "анимация открытия"}, {"menu_status", "статус игры"}, {"menu_desc", "описания"}, {"menu_icons", "значки вкладок"},
-        {"menu_glow", "линия сверху"}, {"menu_style", "вид"},
+        {"menu_glow", "линия сверху"}, {"menu_style", "вид"}, {"menu_rows", "ряды вкладок"}, {"menu_tab_h", "высота вкладок"}, {"menu_tab_look", "вид вкладок"}, {"menu_group_caps", "названия групп"},
+        {"menu_groups", "вкладки по группам"}, {"menu_group0", "название группы 1"}, {"menu_group1", "название группы 2"}, {"menu_group2", "название группы 3"}, {"menu_group3", "название группы 4"}, {"menu_group4", "название группы 5"},
+        {"guide_on", "включён"}, {"guide_style", "вид"}, {"guide_accent", "цветом акцента"}, {"guide_name", "название цели"}, {"guide_dist", "расстояние"}, {"guide_line", "линия"}, {"guide_col", "цвет"}, {"guide_size", "размер"}, {"guide_alpha", "непрозрачность"}, {"guide_ring", "стрелка от центра"},
+        {"route_on", "вести"}, {"route_auto", "переходить самому"}, {"route_early", "засчитывать взятое заранее"}, {"route_tell", "сообщать о шагах"}, {"route_name", "выбран"}, {"route_reach", "место достигнуто за"}, {"route_panel", "панель"}, {"route_texts", "пояснения"}, {"route_count", "счётчик"}, {"route_pos", "угол"}, {"route_next", "сколько шагов дальше"}, {"route_scale", "размер"}, {"route_alpha", "плотность фона"}, {"route_off_y", "отступ"},
+        {"moment_slot", "выбранный"}, {"moment_foes", "возвращать врагов"}, {"moment_item", "возвращать предмет"}, {"caught_act", "когда поймали"}, {"kit_on", "включён"}, {"kit_day", "каждый день"}, {"kit_item", "предмет"}, {"kit_mark", "метка"},
+        {"slot1", "предмет 1"}, {"slot2", "предмет 2"}, {"slot3", "предмет 3"}, {"slot4", "предмет 4"}, {"slot5", "предмет 5"}, {"slot6", "предмет 6"},
+        {"cross_on", "включён"}, {"cross_style", "форма"}, {"cross_outline", "обводка"}, {"cross_dot", "точка в центре"}, {"cross_accent", "цветом акцента"}, {"cross_size", "размер"}, {"cross_thick", "толщина"}, {"cross_gap", "просвет"}, {"cross_alpha", "непрозрачность"}, {"cross_col", "цвет"},
+        {"keys_on", "включены"}, {"keys_move", "движение"}, {"keys_extra", "Space, Shift и Ctrl"}, {"keys_mouse", "кнопки мыши"}, {"keys_accent", "цветом акцента"}, {"keys_pos", "угол"}, {"keys_look", "вид"}, {"keys_scale", "размер"}, {"keys_alpha", "непрозрачность"}, {"keys_rad", "скругление"}, {"keys_off_x", "отступ сбоку"}, {"keys_off_y", "отступ сверху или снизу"}, {"keys_col", "цвет нажатых"}, {"keys_own", "ещё клавиши"},
+        {"speed_on", "включена"}, {"speed_top", "наибольшая"}, {"speed_bar", "полоска"}, {"speed_accent", "цветом акцента"}, {"speed_pos", "место"}, {"speed_scale", "размер"}, {"speed_off", "отступ"}, {"speed_col", "цвет"},
         {"menu_side_right", "вкладки справа"}, {"menu_hide", "скрытые вкладки"}, {"menu_order", "порядок вкладок"}, {"menu_font", "шрифт"}, {"menu_row", "высота строк"},
         {"menu_gap", "отступ между строками"}, {"menu_fill", "заливка фона"}, {"menu_bg2", "второй цвет фона"}, {"menu_fill_angle", "угол градиента"}, {"menu_pattern", "узор"},
         {"menu_pattern_a", "заметность узора"}, {"menu_outline", "контур окна"}, {"menu_shadow", "тень окна"}, {"menu_text", "цвет текста"}, {"menu_text2", "цвет пояснений"},
@@ -1177,7 +1217,7 @@ static bool NotInTheme(const char* k) {
                                  "cui_popup_primary_in", "cui_auto_more", "cui_more_label", "cui_title1", "cui_title2", "cui_tag_text", "cui_coins",
                                  "cui_pause", "cui_pause_title", "cui_hint", "cui_back_btn", "cui_header", "cui_tag", "cui_primary_place", "cui_scale", "cui_popup_w",
                                  "menu_key", "menu_scale", "menu_w", "menu_h", "menu_side", "menu_status",
-                                 "menu_style", "menu_side_right", "menu_hide", "menu_order", "menu_font", "menu_row", "menu_gap"};
+                                 "menu_style", "menu_rows", "menu_tab_h", "menu_tab_look", "menu_group_caps", "menu_groups", "menu_group0", "menu_group1", "menu_group2", "menu_group3", "menu_group4", "menu_side_right", "menu_hide", "menu_order", "menu_font", "menu_row", "menu_gap"};
     for (auto s : skip) if (!strcmp(k, s)) return true;
     static const char* pre[] = {"cui_", "accent_", "menu_", "blur_", "wm_bg_", "wm_style", "wm_border", "toast_anim", "toast_style", "toast_alpha"};
     for (auto p : pre) if (!strncmp(k, p, strlen(p))) return false;

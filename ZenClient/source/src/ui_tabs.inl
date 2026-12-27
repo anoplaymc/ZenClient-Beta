@@ -872,8 +872,8 @@ void BindRow(int act) {
 void TabKeys() {
     const int was = g_bindCapture;
     const bool click = ImGui::IsMouseClicked(0);
-    static const std::pair<int, const char*> groups[] = {{BA_Restart, "ЗАБЕГ (ESC-МЕНЮ ИГРЫ)"}, {BA_God, "ИГРОК И МИР"}, {BA_FullBright, "ЭКРАН"}, {BA_Rewind, "ВРЕМЯ И МЕТКИ"}, {BA_Count, ""}};
-    for (int g = 0; g < 4; ++g) {
+    static const std::pair<int, const char*> groups[] = {{BA_Restart, "ЗАБЕГ (ESC-МЕНЮ ИГРЫ)"}, {BA_God, "ИГРОК И МИР"}, {BA_FullBright, "ЭКРАН"}, {BA_Rewind, "ВРЕМЯ И МЕТКИ"}, {BA_StepNext, "МАРШРУТ И МОМЕНТЫ"}, {BA_Slot1, "БЫСТРЫЕ ПРЕДМЕТЫ"}, {BA_Count, ""}};
+    for (int g = 0; g < 6; ++g) {
         SectionLabel(groups[g].second);
         for (int i = groups[g].first; i < groups[g + 1].first; ++i) BindRow(i);
     }
@@ -908,6 +908,13 @@ void AssignKey(int vk) {
 void RunBind(int act, int vk) {
     const BindInfo& bi = kBinds[act];
     if (act == BA_Rewind) return;                       // held: the game side watches the key itself
+    if (act == BA_StepNext || act == BA_StepBack) { ActionGuide(act == BA_StepNext ? GA_Next : GA_Prev); return; }
+    if (act == BA_MomentSave || act == BA_MomentLoad) { ActionGuide(act == BA_MomentSave ? GA_MomentSave : GA_MomentLoad, g_cfg.momentSlot); return; }
+    if (act >= BA_Slot1 && act < BA_Slot1 + kSlots) {
+        int item = guide::ItemOfKey(g_cfg.slotItem[act - BA_Slot1]);
+        if (item >= 0) ActionGiveItem(item); else Toast(std::string(bi.name) + ": выберите его во вкладке «Тренировка»", TK_Info, TC_Game);
+        return;
+    }
     if (act == BA_Mark || act == BA_Return) { ActionWorld(act == BA_Mark ? WA_Mark : WA_GoMark, -1); return; }
     if (!bi.flag) {
         if (g_cfg.bindConfirm && act != BA_Pause && !(g_bindSure == act && g_time - g_bindSureT < 2.5f)) {

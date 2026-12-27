@@ -106,6 +106,7 @@ struct ItemCache { uint32_t col; uint32_t go; std::string label; int cat; };
 std::vector<NpcCache> g_npcs;
 // What the rules of the "Автоматика" tab hold right now, next to the user's own switches (bits: world::Act).
 unsigned g_autoMask = 0;
+bool g_needItems = false;                 // the search or the route looks for things lying in the level
 bool Held(int act) { return g_autoMask >> act & 1; }
 bool God() { return g_cfg.god || Held(world::WD_God); }
 bool Invis() { return g_cfg.invisible || Held(world::WD_Invisible); }
@@ -406,7 +407,7 @@ void UpdateEsp(float dt) {
     bool espNpc = c.hitboxes && c.hbNpc, espItems = c.hitboxes && c.hbItems;
     bool hud = g_inGame && c.hudOn, radar = g_inGame && (c.radarOn || c.senseOn);
     bool npcInfo = radar || (hud && c.hudEnemy), itemInfo = (g_inGame && c.radarOn && c.radarItems) || (hud && c.hudItems);
-    bool wantNpc = espNpc || npcInfo || Frozen() || g_frozenApplied || g_inGame, wantItems = espItems || itemInfo || (g_inGame && g_menuOpen && c.tab == world::kWorldTab);
+    bool wantNpc = espNpc || npcInfo || Frozen() || g_frozenApplied || g_inGame, wantItems = espItems || itemInfo || g_needItems || (g_inGame && g_menuOpen && c.tab == world::kWorldTab);
     bool show = espNpc || espItems || hud || radar;
     if (!show && !wantNpc && !published) { g_espTimer = 0; return; }
     g_espTimer -= dt;
@@ -1073,6 +1074,7 @@ void Watch(int frame) {
 #include "items.hpp"
 #include "features_items.inl"
 #include "features_world.inl"
+#include "features_guide.inl"
 
 // ---------------------------------------------------------------- dev commands
 void DevLog(const char* what) { LOG("dev: %s", what); }
@@ -1295,6 +1297,7 @@ void MainTick() {
     UpdateCursor();
     UpdateEsp(dt);
     wr::Tick(dt);
+    gd::Tick();
     UpdateFreeze();
     UpdateGodUpkeep(dt);
     UpdateCustomUi(dt);
@@ -1558,6 +1561,9 @@ void ActionPvp(bool start) { PostMain([start] { if (start) pvp::Start(false); el
 void ActionWorld(int act, float x, float y, float z, const std::string& name) { PostMain([=] { wr::Do(act, x, y, z, name); }); }
 void ActionRules(const std::vector<world::Rule>& r) { PostMain([r] { wr::brain.Set(r); g_autoMask = 0; }); }
 void ActionGiveItem(int i) { PostMain([i] { items::Give(i); }); }
+void ActionGuide(int act, int i, const std::string& name) { PostMain([=] { gd::Do(act, i, name); }); }
+void ActionRoute(const guide::Route& r, bool keep) { PostMain([=] { gd::walk.Set(r, keep); gd::thingT = 0; }); }
+void ActionKit(const guide::Kit& k) { PostMain([k] { gd::kit = k; }); }
 
 
 void DevPostRender(const std::string& cmd) { std::lock_guard<std::mutex> lk(g_devRenderMtx); g_devRender.push_back(cmd); }
