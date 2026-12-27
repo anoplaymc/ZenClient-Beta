@@ -70,6 +70,13 @@ const BindInfo kBinds[BA_Count] = {
     {"bind_moment_save", "Сохранить момент", "Место, враги и предмет в руках", nullptr},
     {"bind_moment_load", "Вернуться к моменту", "К выбранному во вкладке «Тренировка»", nullptr},
     {"bind_crosshair", "Прицел", nullptr, &Config::crossOn},
+    {"bind_navi", "Путь к цели на полу", nullptr, &Config::navOn},
+    {"bind_hide_way", "Путь в укрытие", "Ведёт к ближайшему укрытию, второе нажатие отменяет", nullptr},
+    {"bind_helper", "Помощник побега", nullptr, &Config::escHelp},
+    {"bind_foe_ways", "Планы врагов", nullptr, &Config::foeWay},
+    {"bind_ghost", "Призрак", nullptr, &Config::ghostOn},
+    {"bind_ghost_start", "Призрак отсюда", "Продолжает с ближайшего к вам места записи", nullptr},
+    {"bind_widgets", "Виджеты", "Прячет и возвращает все виджеты «Студии HUD»", nullptr},
     {"bind_slot1", "Быстрый предмет 1", nullptr, nullptr}, {"bind_slot2", "Быстрый предмет 2", nullptr, nullptr}, {"bind_slot3", "Быстрый предмет 3", nullptr, nullptr},
     {"bind_slot4", "Быстрый предмет 4", nullptr, nullptr}, {"bind_slot5", "Быстрый предмет 5", nullptr, nullptr}, {"bind_slot6", "Быстрый предмет 6", nullptr, nullptr},
 };
@@ -321,7 +328,7 @@ Entry g_entries[] = {
     {"menu_decor", 'i', &g_cfg.menuDecor, 0, 5},
     {"menu_decor_k", 'f', &g_cfg.menuDecorK, 0.2f, 2.f},
     {"menu_side_right", 'b', &g_cfg.menuSideRight},
-    {"menu_hide", 'i', &g_cfg.menuHide, 0, 2097151},
+    {"menu_hide", 'i', &g_cfg.menuHide, 0, 33554432.f},
     {"menu_order", 's', &g_cfg.menuOrder},
     {"menu_font", 'i', &g_cfg.menuFont, 0, 6},
     {"menu_row", 'f', &g_cfg.menuRow, 0.85f, 1.4f},
@@ -394,6 +401,28 @@ Entry g_entries[] = {
     {"keys_rad", 'f', &g_cfg.keysRad, 0.f, 20.f}, {"keys_off_x", 'f', &g_cfg.keysOffX, 0.f, 1600.f}, {"keys_off_y", 'f', &g_cfg.keysOffY, 0.f, 900.f}, COL3("keys_col", g_cfg.keysCol), {"keys_own", 's', &g_cfg.keysOwn},
     {"speed_on", 'b', &g_cfg.speedOn}, {"speed_top", 'b', &g_cfg.speedTop}, {"speed_bar", 'b', &g_cfg.speedBar}, {"speed_accent", 'b', &g_cfg.speedAccent}, {"speed_pos", 'i', &g_cfg.speedPos, 0, 1},
     {"speed_scale", 'f', &g_cfg.speedScale, 0.6f, 2.5f}, {"speed_off", 'f', &g_cfg.speedOff, 20.f, 400.f}, COL3("speed_col", g_cfg.speedCol),
+    // the way, the enemies, the escapes, the ghost
+    {"nav_on", 'b', &g_cfg.navOn}, {"nav_style", 'i', &g_cfg.navStyle, 0, 3}, {"nav_accent", 'b', &g_cfg.navAccent}, COL3("nav_col", g_cfg.navCol), {"nav_width", 'f', &g_cfg.navWidth, 0.5f, 2.5f},
+    {"nav_alpha", 'f', &g_cfg.navAlpha, 0.2f, 1.f}, {"nav_speed", 'f', &g_cfg.navSpeed, 0.f, 3.f}, {"nav_far", 'f', &g_cfg.navFar, 8.f, 120.f}, {"nav_end", 'b', &g_cfg.navEnd},
+    {"nav_avoid", 'b', &g_cfg.navAvoid}, {"nav_avoid_dist", 'f', &g_cfg.navAvoidR, 3.f, 20.f},
+    {"foe_way", 'b', &g_cfg.foeWay}, {"foe_dest", 'b', &g_cfg.foeDest}, {"foe_look", 'b', &g_cfg.foeLook}, {"foe_state", 'b', &g_cfg.foeState}, {"foe_main", 'b', &g_cfg.foeMain},
+    {"foe_state_col", 'b', &g_cfg.foeStateCol}, {"foe_alpha", 'f', &g_cfg.foeAlpha, 0.2f, 1.f}, {"foe_far", 'f', &g_cfg.foeFar, 8.f, 150.f},
+    {"hide_show", 'b', &g_cfg.hideShow}, {"hide_far", 'f', &g_cfg.hideFar, 4.f, 60.f}, COL3("hide_col", g_cfg.hideCol),
+    {"esc_exit", 'i', &g_cfg.escExit, 0, 5}, {"esc_help", 'b', &g_cfg.escHelp}, {"esc_tell", 'b', &g_cfg.escTell},
+    {"ghost_rec", 'b', &g_cfg.ghostRec}, {"ghost_on", 'b', &g_cfg.ghostOn}, {"ghost_loop", 'b', &g_cfg.ghostLoop}, {"ghost_file", 's', &g_cfg.ghostFile}, {"ghost_look", 'i', &g_cfg.ghostLook, 0, 2},
+    {"ghost_trail", 'b', &g_cfg.ghostTrail}, {"ghost_sec", 'f', &g_cfg.ghostSec, 1.f, 15.f}, {"ghost_label", 'b', &g_cfg.ghostLabel}, {"ghost_accent", 'b', &g_cfg.ghostAccent}, COL3("ghost_col", g_cfg.ghostCol), {"ghost_alpha", 'f', &g_cfg.ghostAlpha, 0.15f, 1.f},
+    // warning at the edges, widgets, places
+    {"dang_on", 'b', &g_cfg.dangOn}, {"dang_style", 'i', &g_cfg.dangStyle, 0, 2}, {"dang_dist", 'f', &g_cfg.dangDist, 4.f, 40.f}, {"dang_power", 'f', &g_cfg.dangPower, 0.1f, 1.f}, {"dang_pulse", 'b', &g_cfg.dangPulse}, {"dang_state", 'b', &g_cfg.dangState}, COL3("dang_col", g_cfg.dangCol),
+#define WIDGET(p, i) {p "_on", 'b', &g_cfg.wid[i].on}, {p "_accent", 'b', &g_cfg.wid[i].accent}, {p "_back", 'b', &g_cfg.wid[i].back}, {p "_look", 'i', &g_cfg.wid[i].look, 0, 2}, \
+    {p "_x", 'f', &g_cfg.wid[i].x, -1.f, 1.f}, {p "_y", 'f', &g_cfg.wid[i].y, -1.f, 1.f}, {p "_scale", 'f', &g_cfg.wid[i].scale, 0.6f, 2.f}, {p "_alpha", 'f', &g_cfg.wid[i].alpha, 0.1f, 1.f}, COL3(p "_col", g_cfg.wid[i].col)
+    WIDGET("w_compass", WG_Compass), WIDGET("w_map", WG_Map), WIDGET("w_foes", WG_Foes), WIDGET("w_escape", WG_Escape), WIDGET("w_turn", WG_Turn), WIDGET("w_use", WG_Use), WIDGET("w_ghost", WG_Ghost),
+#undef WIDGET
+    {"cmp_w", 'f', &g_cfg.cmpW, 240.f, 1100.f}, {"cmp_view", 'f', &g_cfg.cmpView, 90.f, 360.f}, {"cmp_foes", 'b', &g_cfg.cmpFoes}, {"cmp_items", 'b', &g_cfg.cmpItems}, {"cmp_marks", 'b', &g_cfg.cmpMarks}, {"cmp_hide", 'b', &g_cfg.cmpHide}, {"cmp_goal", 'b', &g_cfg.cmpGoal},
+    {"map_size", 'f', &g_cfg.mapSize, 120.f, 420.f}, {"map_range", 'f', &g_cfg.mapRange, 8.f, 50.f}, {"map_turn", 'b', &g_cfg.mapTurn}, {"map_items", 'b', &g_cfg.mapItems}, {"map_foes", 'b', &g_cfg.mapFoes},
+    {"foes_most", 'i', &g_cfg.foesMost, 1, 6}, {"esc_rows", 'i', &g_cfg.escRows, 0, 8}, {"hud_snap", 'b', &g_cfg.hudSnap},
+    {"pl_hud_x", 'f', &g_cfg.place[PL_Hud][0], -1.f, 1.f}, {"pl_hud_y", 'f', &g_cfg.place[PL_Hud][1], -1.f, 1.f}, {"pl_radar_x", 'f', &g_cfg.place[PL_Radar][0], -1.f, 1.f}, {"pl_radar_y", 'f', &g_cfg.place[PL_Radar][1], -1.f, 1.f},
+    {"pl_route_x", 'f', &g_cfg.place[PL_Route][0], -1.f, 1.f}, {"pl_route_y", 'f', &g_cfg.place[PL_Route][1], -1.f, 1.f}, {"pl_keys_x", 'f', &g_cfg.place[PL_Keys][0], -1.f, 1.f}, {"pl_keys_y", 'f', &g_cfg.place[PL_Keys][1], -1.f, 1.f},
+    {"pl_speed_x", 'f', &g_cfg.place[PL_Speed][0], -1.f, 1.f}, {"pl_speed_y", 'f', &g_cfg.place[PL_Speed][1], -1.f, 1.f},
     // hitboxes
     {"esp_npc_mask", 'i', &g_cfg.espNpcMask},
     {"esp_npc_dist", 'f', &g_cfg.espNpcDist, 5.f, 300.f},
@@ -422,6 +451,7 @@ Entry g_entries[] = {
     BIND("freeze", BA_Freeze), BIND("fly", BA_Fly), BIND("noclip", BA_Noclip), BIND("speed", BA_Speed), BIND("fov", BA_Fov), BIND("time", BA_Time),
     BIND("full_bright", BA_FullBright), BIND("hitboxes", BA_Hitboxes), BIND("radar", BA_Radar), BIND("hud", BA_Hud), BIND("clean", BA_Clean), BIND("rewind", BA_Rewind), BIND("mark", BA_Mark), BIND("return", BA_Return),
     BIND("step_next", BA_StepNext), BIND("step_back", BA_StepBack), BIND("guide", BA_Guide), BIND("moment_save", BA_MomentSave), BIND("moment_load", BA_MomentLoad), BIND("crosshair", BA_Crosshair),
+    BIND("navi", BA_Navi), BIND("hide_way", BA_HideWay), BIND("helper", BA_Helper), BIND("foe_ways", BA_FoeWays), BIND("ghost", BA_Ghost), BIND("ghost_start", BA_GhostStart), BIND("widgets", BA_Widgets),
     BIND("slot1", BA_Slot1), BIND("slot2", BA_Slot2), BIND("slot3", BA_Slot3), BIND("slot4", BA_Slot4), BIND("slot5", BA_Slot5), BIND("slot6", BA_Slot6),
 #undef BIND
     {"bind_confirm", 'b', &g_cfg.bindConfirm},
@@ -480,7 +510,7 @@ static void ConfigSanitize(Config& c) {
     if (!(c.animSpeed >= 0.25f && c.animSpeed <= 3.f)) c.animSpeed = 1.f;
     if (!(c.fbStrength >= 0.1f && c.fbStrength <= 3.f)) c.fbStrength = 1.f;
     for (float& x : c.accent) if (!(x >= 0 && x <= 1)) x = 0.5f;
-    if (c.tab < 0 || c.tab > 20) c.tab = 0;
+    if (c.tab < 0 || c.tab > 24) c.tab = 0;
     if (c.autoRules.size() > 600) c.autoRules.clear();
     if (c.menuStyle < 2) c.menuStyle = 2;              // the window and the list are gone
     for (auto& e : g_entries) {
@@ -861,7 +891,13 @@ static std::string SettingLabel(const std::string& key) {
     if (auto it = exact.find(key); it != exact.end()) return it->second;
     static const std::pair<const char*, const char*> prefix[] = {{"cui_", "Интерфейс"}, {"accent_", "Акцент"}, {"menu_", "Меню"}, {"wm_", "Водяной знак"},
         {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
-        {"moment_", "Моменты"}, {"caught_", "Тренировка"}, {"kit_", "Старт забега"}, {"slot", "Быстрые предметы"}, {"cross_", "Прицел"}, {"keys_", "Клавиши на экране"}, {"speed_", "Скорость на экране"}};
+        {"moment_", "Моменты"}, {"caught_", "Тренировка"}, {"kit_", "Старт забега"}, {"slot", "Быстрые предметы"}, {"cross_", "Прицел"}, {"keys_", "Клавиши на экране"}, {"speed_", "Скорость на экране"},
+        {"nav_", "Навигатор"}, {"foe_", "Планы врагов"}, {"foes_", "Карточки врагов"}, {"hide_", "Укрытия"}, {"esc_", "Побег"}, {"ghost_", "Призрак"}, {"dang_", "Тревога по краям"}, {"cmp_", "Компас"}, {"map_", "Мини-карта"}};
+    // widgets: "w_<which>_<what>", places of the older blocks: "pl_<which>_x"
+    static const std::pair<const char*, const char*> blocks[] = {{"w_compass_", "Компас"}, {"w_map_", "Мини-карта"}, {"w_foes_", "Карточки врагов"}, {"w_escape_", "Панель побега"}, {"w_turn_", "Подсказка пути"}, {"w_use_", "Предмет в руках"},
+        {"w_ghost_", "Отрыв от призрака"}, {"pl_hud_", "Инфопанель"}, {"pl_radar_", "Радар"}, {"pl_route_", "Маршрут"}, {"pl_keys_", "Клавиши на экране"}, {"pl_speed_", "Скорость на экране"}};
+    static const std::map<std::string, const char*> parts = {{"on", "включено"}, {"accent", "цветом акцента"}, {"back", "подложка"}, {"look", "вид"}, {"x", "место по горизонтали"}, {"y", "место по вертикали"}, {"scale", "размер"}, {"alpha", "непрозрачность"}, {"col", "цвет"}};
+    for (auto& b : blocks) if (key.rfind(b.first, 0) == 0) if (auto it = parts.find(key.substr(strlen(b.first))); it != parts.end()) return std::string(b.second) + ": " + it->second;
     static const std::map<std::string, const char*> names = {
         {"menu_w", "ширина"}, {"menu_h", "высота"}, {"menu_side", "ширина боковой панели"}, {"menu_radius", "скругление"}, {"menu_dim", "затемнение игры"},
         {"menu_bg", "цвет фона"}, {"menu_anim", "анимация открытия"}, {"menu_status", "статус игры"}, {"menu_desc", "описания"}, {"menu_icons", "значки вкладок"},
@@ -918,6 +954,13 @@ static std::string SettingLabel(const std::string& key) {
         {"cui_glow_k", "сила свечения"}, {"cui_header_speed", "скорость шапки"}, {"cui_panel_speed", "скорость панели"}, {"cui_item_speed", "скорость кнопок"},
         {"cui_popup_speed", "скорость всплывашек"}, {"cui_hover_anim", "кнопка под курсором"}, {"cui_shadow_a", "сила теней"}, {"cui_shadow_size", "размер теней"},
         {"cui_item_shadow", "тень под кнопками"}, {"cui_border_w", "толщина рамок"}, {"cui_border_a", "заметность рамок"}, {"cui_pad_x", "боковые поля"},
+        {"nav_on", "путь на полу"}, {"nav_style", "вид пути"}, {"nav_accent", "цветом акцента"}, {"nav_col", "цвет пути"}, {"nav_width", "ширина пути"}, {"nav_alpha", "непрозрачность"}, {"nav_speed", "скорость движения"}, {"nav_far", "сколько пути видно"}, {"nav_end", "столб у цели"},
+        {"nav_avoid", "обходить врагов"}, {"nav_avoid_dist", "обходить за"}, {"foe_way", "куда идут"}, {"foe_dest", "флажок в конце пути"}, {"foe_look", "куда смотрят"}, {"foe_state", "что делают"}, {"foe_main", "только главные враги"}, {"foe_state_col", "цвет по состоянию"},
+        {"foe_alpha", "непрозрачность"}, {"foe_far", "дальность"}, {"foes_most", "сколько карточек"}, {"hide_show", "показывать"}, {"hide_far", "дальность"}, {"hide_col", "цвет"}, {"esc_exit", "какой выход"}, {"esc_help", "помощник"}, {"esc_tell", "сообщать о сделанном"}, {"esc_rows", "сколько дел в панели"},
+        {"ghost_rec", "записывать забеги"}, {"ghost_on", "показывать"}, {"ghost_loop", "по кругу"}, {"ghost_file", "выбранная запись"}, {"ghost_look", "вид"}, {"ghost_trail", "след"}, {"ghost_sec", "длина следа"}, {"ghost_label", "подпись"}, {"ghost_accent", "цветом акцента"}, {"ghost_col", "цвет"}, {"ghost_alpha", "непрозрачность"},
+        {"dang_on", "включена"}, {"dang_style", "вид"}, {"dang_dist", "с какого расстояния"}, {"dang_power", "сила"}, {"dang_pulse", "пульс"}, {"dang_state", "цвет по поведению врага"}, {"dang_col", "цвет"},
+        {"cmp_w", "ширина"}, {"cmp_view", "угол обзора"}, {"cmp_foes", "враги"}, {"cmp_items", "предметы"}, {"cmp_marks", "метки"}, {"cmp_hide", "укрытия"}, {"cmp_goal", "цель"}, {"map_size", "размер"}, {"map_range", "радиус обзора"}, {"map_turn", "поворачивать за взглядом"}, {"map_items", "предметы"}, {"map_foes", "враги"},
+        {"hud_snap", "прилипание при расстановке"},
         {"cui_top_pad", "отступ сверху"}, {"cui_header_gap", "отступ под шапкой"}, {"cui_text_pad", "отступ текста"},
     };
     static const std::map<std::string, const char*> colours = {   // own colours of the custom menu

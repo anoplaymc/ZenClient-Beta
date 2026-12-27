@@ -52,7 +52,7 @@ float TakeEdge(int edge, float h, float dispH, float extra = 0.f) {
 }
 
 // The full-screen looks of the menu have buttons where the panel and the radar are.
-bool MenuCovers() { return g_open && g_cfg.menuStyle == 3; }
+bool MenuCovers() { return g_open && g_cfg.menuStyle == 3 && !g_hudEdit; }
 void DrawHud(ImDrawList* dl, ImVec2 disp) {
     const Config& c = g_cfg;
     static float anim = 0.f;
@@ -91,9 +91,11 @@ void DrawHud(ImDrawList* dl, ImVec2 disp) {
     shownW = shownW <= 0 ? w : Approach(shownW, w, 14.f);
     shownH = shownH <= 0 ? h : Approach(shownH, h, 14.f);
     int edge = CornerEdge(c.hudPos);
-    float y = TakeEdge(edge, shownH, disp.y, c.hudOffY * S), e = EaseOut(anim);
+    float x, y, e = EaseOut(anim);
     bool left = c.hudPos == 0 || c.hudPos == 2;
-    float x = left ? 12 * S - (1 - e) * 30 * S : disp.x - 12 * S - shownW + (1 - e) * 30 * S;
+    if (Placed(PL_Hud, ImVec2(shownW, shownH), disp, x, y)) left = c.place[PL_Hud][0] < 0.5f;
+    else { y = TakeEdge(edge, shownH, disp.y, c.hudOffY * S); x = left ? 12 * S - (1 - e) * 30 * S : disp.x - 12 * S - shownW + (1 - e) * 30 * S; }
+    Boxed(WG_Count + PL_Hud, ImVec2(x, y), ImVec2(x + shownW, y + shownH));
     float sa = g_alpha;
     g_alpha = e;
     ImVec2 a(x, y), bb(x + shownW, y + shownH);
@@ -134,9 +136,11 @@ void DrawRadar(ImDrawList* dl, ImVec2 disp) {
     { std::lock_guard<std::mutex> lk(g_snap.mtx); inGame = g_snap.inGame && !g_snap.inPause; dots = g_snap.radar; }
     anim = Approach(anim, c.radarOn && !c.cleanScreen && !MenuCovers() && (inGame || g_open) ? 1.f : 0.f, 10.f);
     if (anim <= 0.002f) return;
-    float e = EaseOut(anim), R = c.radarSize * S * 0.5f, y = TakeEdge(CornerEdge(c.radarPos), R * 2, disp.y);
+    float e = EaseOut(anim), R = c.radarSize * S * 0.5f, x0, y;
     bool left = c.radarPos == 0 || c.radarPos == 2;
-    ImVec2 o(left ? 12 * S + R : disp.x - 12 * S - R, y + R);
+    if (!Placed(PL_Radar, ImVec2(R * 2, R * 2), disp, x0, y)) { y = TakeEdge(CornerEdge(c.radarPos), R * 2, disp.y); x0 = left ? 12 * S : disp.x - 12 * S - R * 2; }
+    ImVec2 o(x0 + R, y + R);
+    Boxed(WG_Count + PL_Radar, ImVec2(x0, y), ImVec2(x0 + R * 2, y + R * 2));
     float sa = g_alpha;
     g_alpha = e;
     if (OverGlass(dl, c.blurHud)) BlurRect(dl, ImVec2(o.x - R, o.y - R), ImVec2(o.x + R, o.y + R), R, g_alpha);
@@ -872,8 +876,8 @@ void BindRow(int act) {
 void TabKeys() {
     const int was = g_bindCapture;
     const bool click = ImGui::IsMouseClicked(0);
-    static const std::pair<int, const char*> groups[] = {{BA_Restart, "ЗАБЕГ (ESC-МЕНЮ ИГРЫ)"}, {BA_God, "ИГРОК И МИР"}, {BA_FullBright, "ЭКРАН"}, {BA_Rewind, "ВРЕМЯ И МЕТКИ"}, {BA_StepNext, "МАРШРУТ И МОМЕНТЫ"}, {BA_Slot1, "БЫСТРЫЕ ПРЕДМЕТЫ"}, {BA_Count, ""}};
-    for (int g = 0; g < 6; ++g) {
+    static const std::pair<int, const char*> groups[] = {{BA_Restart, "ЗАБЕГ (ESC-МЕНЮ ИГРЫ)"}, {BA_God, "ИГРОК И МИР"}, {BA_FullBright, "ЭКРАН"}, {BA_Rewind, "ВРЕМЯ И МЕТКИ"}, {BA_StepNext, "МАРШРУТ И МОМЕНТЫ"}, {BA_Navi, "НАВИГАТОР, ПОБЕГ И ПРИЗРАК"}, {BA_Slot1, "БЫСТРЫЕ ПРЕДМЕТЫ"}, {BA_Count, ""}};
+    for (int g = 0; g + 1 < (int)std::size(groups); ++g) {
         SectionLabel(groups[g].second);
         for (int i = groups[g].first; i < groups[g + 1].first; ++i) BindRow(i);
     }
@@ -905,11 +909,14 @@ void AssignKey(int vk) {
     ConfigMarkDirty();
 }
 
+void HudToggle();
 void RunBind(int act, int vk) {
     const BindInfo& bi = kBinds[act];
     if (act == BA_Rewind) return;                       // held: the game side watches the key itself
     if (act == BA_StepNext || act == BA_StepBack) { ActionGuide(act == BA_StepNext ? GA_Next : GA_Prev); return; }
     if (act == BA_MomentSave || act == BA_MomentLoad) { ActionGuide(act == BA_MomentSave ? GA_MomentSave : GA_MomentLoad, g_cfg.momentSlot); return; }
+    if (act == BA_HideWay || act == BA_GhostStart) { ActionNav(act == BA_HideWay ? NA_Hide : NA_GhostNear); return; }
+    if (act == BA_Widgets) { HudToggle(); return; }
     if (act >= BA_Slot1 && act < BA_Slot1 + kSlots) {
         int item = guide::ItemOfKey(g_cfg.slotItem[act - BA_Slot1]);
         if (item >= 0) ActionGiveItem(item); else Toast(std::string(bi.name) + ": выберите его во вкладке «Тренировка»", TK_Info, TC_Game);

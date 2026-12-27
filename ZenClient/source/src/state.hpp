@@ -19,8 +19,15 @@ enum BindAct { BA_Restart = 0, BA_Pause, BA_ToMenu,             // actions of th
                BA_FullBright, BA_Hitboxes, BA_Radar, BA_Hud, BA_Clean,
                BA_Rewind, BA_Mark, BA_Return,
                BA_StepNext, BA_StepBack, BA_Guide, BA_MomentSave, BA_MomentLoad, BA_Crosshair,
+               BA_Navi, BA_HideWay, BA_Helper, BA_FoeWays, BA_Ghost, BA_GhostStart, BA_Widgets,
                BA_Slot1, BA_Slot2, BA_Slot3, BA_Slot4, BA_Slot5, BA_Slot6, BA_Count };
 inline constexpr int kSlots = 6;
+
+// Widgets of the "Студия HUD" tab, and the older blocks that can be put anywhere too.
+enum { WG_Compass = 0, WG_Map, WG_Foes, WG_Escape, WG_Turn, WG_Use, WG_Ghost };
+inline constexpr int WG_Count = 7, PL_Count = 5;
+struct Widget { bool on = false, accent = true, back = true; int look = 0; float x = -1.f, y = -1.f, scale = 1.f, alpha = 0.85f; float col[3] = {1.f, 1.f, 1.f}; };      // x, y: 0..1 of the free screen, -1 the usual place
+enum { PL_Hud = 0, PL_Radar, PL_Route, PL_Keys, PL_Speed };
 
 struct Config {
     // Client
@@ -197,6 +204,25 @@ struct Config {
     std::string keysOwn = "E";
     bool speedOn = false, speedTop = true, speedBar = true, speedAccent = true; int speedPos = 0;     // 0 under the crosshair, 1 at the bottom
     float speedScale = 1.f, speedOff = 60.f, speedCol[3] = {1.f, 1.f, 1.f};
+    // ---- the way over the floor, the plans of the enemies, hiding places
+    bool navOn = true, navAccent = true, navAvoid = true, navEnd = true; int navStyle = 0;       // 0 chevrons, 1 ribbon, 2 dots, 3 line
+    float navCol[3] = {0.35f, 0.85f, 1.f}, navWidth = 1.f, navAlpha = 0.85f, navSpeed = 1.f, navFar = 30.f, navAvoidR = 8.f;
+    bool foeWay = false, foeDest = true, foeLook = false, foeState = false, foeMain = true, foeStateCol = true; float foeAlpha = 0.7f, foeFar = 40.f;
+    bool hideShow = false; float hideFar = 15.f, hideCol[3] = {0.72f, 0.55f, 1.f};
+    // ---- the escapes
+    int escExit = 0; bool escHelp = false, escTell = true;      // escExit: 0 the best one, then nav::Exit + 1
+    // ---- the ghost
+    bool ghostRec = true, ghostOn = false, ghostLoop = false, ghostTrail = true, ghostLabel = true, ghostAccent = false; int ghostLook = 0; std::string ghostFile;     // 0 a figure, 1 a pillar, 2 an orb
+    float ghostSec = 4.f, ghostAlpha = 0.6f, ghostCol[3] = {0.45f, 0.80f, 1.f};
+    // ---- the edges of the screen warn of an enemy
+    bool dangOn = false, dangPulse = true, dangState = true; int dangStyle = 0; float dangDist = 14.f, dangPower = 0.7f, dangCol[3] = {1.f, 0.22f, 0.28f};      // 0 all the edges, 1 a frame, 2 the side where the enemy is
+    // ---- widgets
+    Widget wid[WG_Count];
+    float place[PL_Count][2] = {{-1.f, -1.f}, {-1.f, -1.f}, {-1.f, -1.f}, {-1.f, -1.f}, {-1.f, -1.f}};
+    float cmpW = 560.f, cmpView = 180.f; bool cmpFoes = true, cmpItems = false, cmpMarks = true, cmpHide = false, cmpGoal = true;
+    float mapSize = 220.f, mapRange = 18.f; bool mapTurn = true, mapItems = true, mapFoes = true;
+    int foesMost = 3, escRows = 4;
+    bool hudSnap = true;
     // ---- watermark
     int wmPos = 0;                 // 0 top centre, 1 top left, 2 top right, 3 bottom left, 4 bottom centre, 5 bottom right
     int wmStyle = 0;               // 0 pill, 1 rectangle, 2 text only, 3 a capsule for each element, 4 a bar across the screen

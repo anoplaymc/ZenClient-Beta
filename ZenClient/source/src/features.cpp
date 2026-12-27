@@ -1075,6 +1075,7 @@ void Watch(int frame) {
 #include "features_items.inl"
 #include "features_world.inl"
 #include "features_guide.inl"
+#include "features_nav.inl"
 
 // ---------------------------------------------------------------- dev commands
 void DevLog(const char* what) { LOG("dev: %s", what); }
@@ -1298,6 +1299,7 @@ void MainTick() {
     UpdateEsp(dt);
     wr::Tick(dt);
     gd::Tick();
+    nv::Tick();
     UpdateFreeze();
     UpdateGodUpkeep(dt);
     UpdateCustomUi(dt);
@@ -1563,6 +1565,7 @@ void ActionRules(const std::vector<world::Rule>& r) { PostMain([r] { wr::brain.S
 void ActionGiveItem(int i) { PostMain([i] { items::Give(i); }); }
 void ActionGuide(int act, int i, const std::string& name) { PostMain([=] { gd::Do(act, i, name); }); }
 void ActionRoute(const guide::Route& r, bool keep) { PostMain([=] { gd::walk.Set(r, keep); gd::thingT = 0; }); }
+void ActionNav(int act, const std::string& file, const std::string& name) { PostMain([=] { nv::Do(act, file, name); }); }
 void ActionKit(const guide::Kit& k) { PostMain([k] { gd::kit = k; }); }
 
 

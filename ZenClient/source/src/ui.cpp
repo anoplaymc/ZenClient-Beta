@@ -141,6 +141,18 @@ std::mutex g_toastMtx;
 
 // ------------------------------------------------------------------ menu state
 bool g_open = false;
+bool g_hudEdit = false;                      // the widgets are being moved: the menu is open, but out of the way
+// Where the blocks over the game are in this frame: the widgets, then the older ones (PlaceId).
+struct Box { ImVec2 a, b; bool on = false; };
+const int kBoxes = WG_Count + PL_Count;
+Box g_box[kBoxes];
+void Boxed(int i, ImVec2 a, ImVec2 b) { g_box[i] = {a, b, true}; }
+ImVec2 FreeAt(float x, float y, ImVec2 size, ImVec2 disp) { return ImVec2(std::floor(x * std::max(0.f, disp.x - size.x)), std::floor(y * std::max(0.f, disp.y - size.y))); }
+// The own place of an older block, if it has one.
+bool Placed(int id, ImVec2 size, ImVec2 disp, float& x, float& y) {
+    const float* p = g_cfg.place[id]; if (p[0] < 0 || p[1] < 0) return false;
+    ImVec2 a = FreeAt(p[0], p[1], size, disp); x = a.x; y = a.y; return true;
+}
 float g_openAnim = 0.f;
 ImVec2 g_menuPos(-1, -1);
 bool g_dragging = false;
@@ -162,7 +174,7 @@ void TextWrapped(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const char* t, fl
 float WrappedHeight(ImFont* f, const char* t, float w) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, w, t).y; }
 
 // ------------------------------------------------------------------ icons (vector)
-enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM };
+enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM, IC_NAVI, IC_EXIT, IC_GHOST, IC_HUD, IC_HIDE };
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     float th = 1.6f * S;
     switch (ic) {
@@ -250,6 +262,29 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
         dl->AddRect(ImVec2(c.x - r * 0.95f, c.y - r * 0.80f), ImVec2(c.x + r * 0.95f, c.y - r * 0.28f), col, 1.5f * S, 0, th);
         dl->AddRect(ImVec2(c.x - r * 0.78f, c.y - r * 0.28f), ImVec2(c.x + r * 0.78f, c.y + r * 0.85f), col, 1.5f * S, 0, th);
         dl->AddLine(ImVec2(c.x - r * 0.24f, c.y + r * 0.10f), ImVec2(c.x + r * 0.24f, c.y + r * 0.10f), col, th);
+        break;
+    case IC_NAVI:
+        dl->PathLineTo(ImVec2(c.x + r * 0.85f, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x + r * 0.1f, c.y + r * 0.95f)); dl->PathLineTo(ImVec2(c.x - r * 0.08f, c.y + r * 0.08f)); dl->PathLineTo(ImVec2(c.x - r * 0.95f, c.y - r * 0.1f));
+        dl->PathStroke(col, ImDrawFlags_Closed, th);
+        break;
+    case IC_EXIT:
+        dl->PathLineTo(ImVec2(c.x + r * 0.05f, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x - r * 0.8f, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x - r * 0.8f, c.y + r * 0.9f)); dl->PathLineTo(ImVec2(c.x + r * 0.05f, c.y + r * 0.9f)); dl->PathStroke(col, 0, th);
+        dl->AddLine(ImVec2(c.x - r * 0.25f, c.y), ImVec2(c.x + r * 0.9f, c.y), col, th);
+        dl->PathLineTo(ImVec2(c.x + r * 0.5f, c.y - r * 0.42f)); dl->PathLineTo(ImVec2(c.x + r * 0.92f, c.y)); dl->PathLineTo(ImVec2(c.x + r * 0.5f, c.y + r * 0.42f)); dl->PathStroke(col, 0, th);
+        break;
+    case IC_GHOST:
+        dl->PathArcTo(ImVec2(c.x, c.y - r * 0.15f), r * 0.75f, -IM_PI, 0.f, 16);
+        dl->PathLineTo(ImVec2(c.x + r * 0.75f, c.y + r * 0.9f)); dl->PathLineTo(ImVec2(c.x + r * 0.38f, c.y + r * 0.6f)); dl->PathLineTo(ImVec2(c.x, c.y + r * 0.9f)); dl->PathLineTo(ImVec2(c.x - r * 0.38f, c.y + r * 0.6f)); dl->PathLineTo(ImVec2(c.x - r * 0.75f, c.y + r * 0.9f));
+        dl->PathStroke(col, ImDrawFlags_Closed, th);
+        dl->AddCircleFilled(ImVec2(c.x - r * 0.27f, c.y - r * 0.15f), th * 0.75f, col, 8); dl->AddCircleFilled(ImVec2(c.x + r * 0.27f, c.y - r * 0.15f), th * 0.75f, col, 8);
+        break;
+    case IC_HUD:
+        dl->AddRect(ImVec2(c.x - r, c.y - r * 0.8f), ImVec2(c.x + r, c.y + r * 0.8f), col, 2.5f * S, 0, th);
+        dl->AddRectFilled(ImVec2(c.x - r * 0.7f, c.y - r * 0.5f), ImVec2(c.x - r * 0.1f, c.y - r * 0.2f), col, 1 * S); dl->AddCircle(ImVec2(c.x + r * 0.5f, c.y + r * 0.28f), r * 0.26f, col, 14, th * 0.8f);
+        break;
+    case IC_HIDE:
+        dl->AddRect(ImVec2(c.x - r * 0.75f, c.y - r * 0.9f), ImVec2(c.x + r * 0.75f, c.y + r * 0.9f), col, 1.5f * S, 0, th);
+        dl->AddLine(ImVec2(c.x, c.y - r * 0.9f), ImVec2(c.x, c.y + r * 0.9f), col, th); dl->AddCircleFilled(ImVec2(c.x - r * 0.25f, c.y), th * 0.7f, col, 8); dl->AddCircleFilled(ImVec2(c.x + r * 0.25f, c.y), th * 0.7f, col, 8);
         break;
     case IC_HOME:
         dl->PathLineTo(ImVec2(c.x - r * 1.0f, c.y - r * 0.05f)); dl->PathLineTo(ImVec2(c.x, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x + r * 1.0f, c.y - r * 0.05f));
@@ -819,12 +854,16 @@ const TabDef kTabs[] = {
     {"Маршрут", "План прохождения: клиент ведёт по шагам", IC_ROUTE},
     {"Тренировка", "Моменты, быстрые предметы и старт забега", IC_FLAG},
     {"Оверлей", "Прицел, нажатые клавиши и скорость на экране", IC_AIM},
+    {"Навигатор", "Путь к цели по дому, планы врагов и укрытия", IC_NAVI},
+    {"Побег", "Что сделано у каждого выхода и что дальше", IC_EXIT},
+    {"Призрак", "Ваш прошлый забег идёт рядом с вами", IC_GHOST},
+    {"Студия HUD", "Компас, мини-карта и другие виджеты в любом месте экрана", IC_HUD},
 };
-const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16, kTabFind = kTabFindId, kTabRoute = kTabRouteId, kTabTrain = 19, kTabOver = 20;
+const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16, kTabFind = kTabFindId, kTabRoute = kTabRouteId, kTabTrain = 19, kTabOver = 20, kTabNavi = kTabNaviId, kTabEscape = kTabEscapeId, kTabGhost = kTabGhostId, kTabHud = kTabHudId;
 // The groups of the first row. A tab can be moved to another one.
 const int kGroupCount = 5;
 const struct { const char* name; Icon icon; } kGroups[kGroupCount] = {{"Главная", IC_HOME}, {"Игра", IC_TARGET}, {"Прохождение", IC_ROUTE}, {"Экран", IC_EYE}, {"Настройки", IC_GEAR}};
-const int kTabGroup[kTabCount] = {3, 1, 1, 4, 4, 4, 4, 3, 4, 1, 1, 0, 2, 2, 1, 2, 3, 2, 2, 2, 3};
+const int kTabGroup[kTabCount] = {3, 1, 1, 4, 4, 4, 4, 3, 4, 1, 1, 0, 2, 2, 1, 2, 3, 2, 2, 2, 3, 2, 2, 2, 3};
 int GroupOf(int tab) {
     static std::string was = "?";
     static int g[kTabCount];
@@ -860,7 +899,7 @@ const std::vector<int>& TabList() {
     std::vector<int> all;
     auto add = [&](int i) { if (i >= 0 && i < kTabCount && std::find(all.begin(), all.end(), i) == all.end()) all.push_back(i); };
     for (const char* p = order.c_str(); *p;) { char* e; long i = strtol(p, &e, 10); if (e == p) { ++p; continue; } add((int)i); p = e; }
-    for (int i : {kTabRoute, kTabFind, kTabMap, kTabTrain}) if (order.empty()) add(i);       // the usual order of a group is not the order of the numbers
+    for (int i : {kTabNavi, kTabEscape, kTabRoute, kTabFind, kTabMap, kTabTrain, kTabGhost}) if (order.empty()) add(i);       // the usual order of a group is not the order of the numbers
     for (int i = 0; i < kTabCount; ++i) add(i);
     std::stable_sort(all.begin(), all.end(), [](int a, int b) { return GroupOf(a) < GroupOf(b); });
     for (int i : all) if (i == kTabTheme || !(hide >> i & 1)) v.push_back(i);
@@ -1093,6 +1132,8 @@ void TabClient() {
 #include "ui_world.inl"
 #include "ui_wm.inl"
 #include "ui_guide.inl"
+#include "ui_nav.inl"
+#include "ui_hud.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1118,6 +1159,10 @@ void DrawTab(int i) {
     case kTabRoute: TabRoute(); break;
     case kTabTrain: TabTrain(); break;
     case kTabOver: TabOverlay(); break;
+    case kTabNavi: TabNavi(); break;
+    case kTabEscape: TabEscape(); break;
+    case kTabGhost: TabGhost(); break;
+    case kTabHud: TabHud(); break;
     }
 }
 
@@ -1195,10 +1240,13 @@ float DrawTopTabs(ImDrawList* dl, ImVec2 a, ImVec2 b) {
         second = Approach(second, mine.size() > 1 ? 1.f : 0.f, 16.f);
         if (mine.size() > 1) {
             const int m = (int)mine.size(), cols = std::clamp((int)((room + gap) / (92 * S + gap)), 1, m), rows = (m + cols - 1) / cols;
-            const float hh = std::max(28 * S, h - 4 * S), cw = (room - gap * (cols - 1)) / cols, y1 = y0 + h + gap;
+            const float hh = std::max(28 * S, h - 4 * S), y1 = y0 + h + gap;
             for (int k = 0; k < m; ++k) {
+                // the rows are equally full: 9 tabs are 5 and 4, not 7 and 2
+                const int more = m % rows, few = m / rows, row = k < more * (few + 1) ? k / (few + 1) : more + (k - more * (few + 1)) / few, first = row * few + std::min(row, more), count = few + (row < more);
+                const float cw = (room - gap * (count - 1)) / count;
                 char id[16]; snprintf(id, sizeof id, "##tab%d", mine[k]);
-                ImVec2 p(x0 + (k % cols) * (cw + gap), y1 + (k / cols) * (hh + gap));
+                ImVec2 p(x0 + (k - first) * (cw + gap), y1 + row * (hh + gap));
                 if (TopTab(dl, id, p, ImVec2(p.x + cw, p.y + hh), kTabs[mine[k]].name, kTabs[mine[k]].icon, g_cfg.tab == mine[k], look == 2 ? 0 : look)) go = mine[k];
             }
             used += rows * (hh + gap) * second;
@@ -1208,7 +1256,7 @@ float DrawTopTabs(ImDrawList* dl, ImVec2 a, ImVec2 b) {
     return used;
 }
 void DrawMenu(ImVec2 disp) {
-    float target = g_open ? 1.f : 0.f;
+    float target = g_open && !g_hudEdit ? 1.f : 0.f;
     g_openAnim = g_cfg.menuAnim == 3 ? target : Approach(g_openAnim, target, 13.f);
     if (g_openAnim <= 0.002f) return;
     float e = EaseOut(g_openAnim);
@@ -1244,7 +1292,7 @@ void DrawMenu(ImVec2 disp) {
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, e);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
     ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-    if (!g_open) fl |= ImGuiWindowFlags_NoInputs;
+    if (!g_open || g_hudEdit) fl |= ImGuiWindowFlags_NoInputs;
     ImGui::Begin("##zenmenu", nullptr, fl);
     if (g_open && ImGui::IsWindowAppearing()) ImGui::SetWindowFocus();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1536,7 +1584,7 @@ bool UiPauseActive() {
     return pause && !g_open && !g_disclaimerOpen;
 }
 
-bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabTime || g_cfg.tab == kTabRoute || g_cfg.tab == kTabTrain); }
+bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabTime || g_cfg.tab == kTabRoute || g_cfg.tab == kTabTrain || g_cfg.tab >= kTabOver); }
 void UiCancelKey() { g_bindCapture = -1; }
 bool UiKeyUsed(int vk) { return BindOwner(vk) >= 0; }
 void UiKeyDown(int vk) {
@@ -1559,6 +1607,7 @@ bool UiCustomActive() {
 }
 
 void UiSetMenuOpen(bool open) {
+    if (g_hudEdit) { g_hudEdit = false; if (!open && g_open) return; }      // the first press only leaves the editor
     g_open = open;
     g_menuOpen = open;
     if (!open) g_dragging = false;
@@ -1574,6 +1623,9 @@ void UiFrame(float dt) {
     ProcessFileDialog();
     RulesSync();
     GuideSync();
+    NavSync();
+    NavRead();
+    for (auto& b : g_box) b.on = false;
     if (!UiCapturingKey()) g_bindCapture = -1;
     if (!g_open && ThemePreviewActive()) {   // the menu was closed without a decision
         ThemePreviewEnd(false);
@@ -1589,9 +1641,13 @@ void UiFrame(float dt) {
     DrawWatermark(ImGui::GetForegroundDrawList(), disp);
     DrawPvp(ImGui::GetBackgroundDrawList(), disp);
     DrawWorld(ImGui::GetBackgroundDrawList(), disp);
+    DrawDanger(ImGui::GetBackgroundDrawList(), disp);
+    DrawNav(ImGui::GetBackgroundDrawList(), disp);
     DrawGuide(ImGui::GetBackgroundDrawList(), disp);
     DrawHud(ImGui::GetForegroundDrawList(), disp);
     DrawRadar(ImGui::GetForegroundDrawList(), disp);
     DrawOverlays(ImGui::GetBackgroundDrawList(), disp);
+    DrawWidgets(ImGui::GetBackgroundDrawList(), disp);
+    DrawHudEditor(ImGui::GetForegroundDrawList(), disp);
     DrawToasts(ImGui::GetForegroundDrawList(), disp);
 }

@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
         std::sort(names.begin(), names.end());
         CHECK(names.size() > 150 && std::unique(names.begin(), names.end()) == names.end());
         for (int k : {0, VK_LBUTTON, VK_RBUTTON, VK_ESCAPE, VK_LWIN, VK_SHIFT, 255, 300, -1}) CHECK(!KeyBindable(k));
-        for (int i = 0; i < BA_Count; ++i) { CHECK(kBinds[i].key && kBinds[i].name && (kBinds[i].flag != nullptr) == ((i >= BA_God && i < BA_Rewind) || i == BA_Guide || i == BA_Crosshair)); CHECK(ConfigSetByName(kBinds[i].key, std::to_string(VK_F1 + i))); CHECK(g_cfg.binds[i] == VK_F1 + i); }
+        for (int i = 0; i < BA_Count; ++i) { CHECK(kBinds[i].key && kBinds[i].name && (kBinds[i].flag != nullptr) == ((i >= BA_God && i < BA_Rewind) || i == BA_Guide || i == BA_Crosshair || i == BA_Navi || i == BA_Helper || i == BA_FoeWays || i == BA_Ghost)); CHECK(ConfigSetByName(kBinds[i].key, std::to_string(VK_F1 + i))); CHECK(g_cfg.binds[i] == VK_F1 + i); }
         ConfigSave(); std::fill(std::begin(g_cfg.binds), std::end(g_cfg.binds), 0); ConfigLoad();
         for (int i = 0; i < BA_Count; ++i) CHECK(g_cfg.binds[i] == VK_F1 + i);
         std::string js = ConfigToJson("");
