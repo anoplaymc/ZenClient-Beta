@@ -12,6 +12,7 @@ void ActionGiveCoins(double amount, bool set);  // set=true: balance = amount
 void ActionGame(int act);       // BA_Restart, BA_Pause, BA_ToMenu: the methods of the game's own pause menu
 void ActionPvp(bool start);     // game modes: start the chosen one / leave to the main menu
 void ActionGiveItem(int i);      // index in kGameItems (items.hpp): into the hands of the player
+void ActionModel(const std::string& key, int turn, int up, float bright, bool again);   // the look of Granny (models.hpp); again: the files were read anew
 void ActionUiPress(const UiElem& e, int dir = 0, float value = 0.f);  // dir: dropdown step
 
 // Render-thread hooks for the dev command channel

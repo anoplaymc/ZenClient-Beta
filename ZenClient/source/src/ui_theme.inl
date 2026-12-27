@@ -91,8 +91,8 @@ void ThemeColors() {
 void ThemeWindow() {
     Config& c = g_cfg;
     SectionLabel("ВИД МЕНЮ");
-    SegRow("mstyle", "Вид", &c.menuStyle, {"Окно", "Лист", "Вкладки сверху", "Панель сбоку"});
-    if (c.menuStyle == 1) SliderRow("mcol", "Ширина колонок", &c.menuColW, 280.f, 560.f, "%.0f px");
+    int look = c.menuStyle ? c.menuStyle - 1 : 0;                  // the ids are 0, 2 and 3
+    if (SegRow("mstyle", "Вид", &look, {"Окно", "Вкладки сверху", "Панель сбоку"})) c.menuStyle = look ? look + 1 : 0;
     if (c.menuStyle == 0 || c.menuStyle == 3) ToggleRow("msr", "Вкладки справа", nullptr, &c.menuSideRight, true);
     SegRow("mdeco", "Украшение", &c.menuDecor, {"Нет", "Новый год", "Хэллоуин", "Сакура", "Матрица", "Космос"});
     if (c.menuDecor) PctRow("mdecok", "Сколько украшений", &c.menuDecorK, 0.2f, 2.f);

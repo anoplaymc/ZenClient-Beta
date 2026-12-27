@@ -3,6 +3,7 @@
 #include "features.hpp"
 #include "unity.hpp"
 #include "log.hpp"
+#include "models.hpp"
 #include "MinHook.h"
 #include <windows.h>
 #include <cstdio>
@@ -1061,6 +1062,7 @@ void Watch(int frame) {
 #include "features_pvp.inl"
 #include "items.hpp"
 #include "features_items.inl"
+#include "features_models.inl"
 
 // ---------------------------------------------------------------- dev commands
 void DevLog(const char* what) { LOG("dev: %s", what); }
@@ -1259,6 +1261,7 @@ void MainTick() {
     pz::Watch(frame);
     pvp::Tick(dt);
     items::Tick(dt);
+    mdl::Tick(dt);
 
     g_sceneTimer -= dt;
     if (g_sceneTimer <= 0) { g_sceneTimer = 0.5f; TrackScene(); }
@@ -1543,6 +1546,10 @@ void ActionPvp(bool start) { PostMain([start] { if (start) pvp::Start(false); el
 
 void ActionGiveItem(int i) { PostMain([i] { items::Give(i); }); }
 
+void ActionModel(const std::string& key, int turn, int up, float bright, bool again) {
+    PostMain([=] { mdl::Set({key, turn, up, bright}); if (again) mdl::Retry(); });
+}
+
 void DevPostRender(const std::string& cmd) { std::lock_guard<std::mutex> lk(g_devRenderMtx); g_devRender.push_back(cmd); }
 bool DevPopRender(std::string& out) {
     std::lock_guard<std::mutex> lk(g_devRenderMtx);
@@ -1657,6 +1664,7 @@ bool FeaturesInit() {
     Hook(il2::Fn(k_PlayerStatus, "NormalDeath", 0), reinterpret_cast<void*>(&pvp::hk_NormalDeath), &pvp::o_NormalDeath);
     pvp::Init();
     items::Init();
+    mdl::Init();
     LOG("features init done (drivers ok=%d)", any ? 1 : 0);
     return any;
 }

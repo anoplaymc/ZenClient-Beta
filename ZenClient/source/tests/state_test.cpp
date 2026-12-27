@@ -142,8 +142,8 @@ int main(int argc, char** argv) {
     }
     CHECK(ThemeUndoCount() == (size_t)ThemeBuiltinCount());
     {   // a theme brings the decoration, but not the look of the menu, the columns or the PvP rules
-        Config keep = g_cfg; Config t; g_cfg.menuStyle = 1; g_cfg.menuFold = 5; g_cfg.pvpLevel = 4; g_cfg.menuDecor = 0;
-        CHECK(ThemeBuiltinConfig(7, t) && t.menuDecor == 1 && t.menuStyle == 1 && t.menuFold == 5 && t.pvpLevel == 4);
+        Config keep = g_cfg; Config t; g_cfg.menuStyle = 2; g_cfg.grannyModel = "bear"; g_cfg.pvpLevel = 4; g_cfg.menuDecor = 0;
+        CHECK(ThemeBuiltinConfig(7, t) && t.menuDecor == 1 && t.menuStyle == 2 && t.grannyModel == "bear" && t.pvpLevel == 4);
         CHECK(ThemeBuiltinConfig(6, t) && t.menuDecor == 0);
         g_cfg.pvpHpHis = 1e9f; g_cfg.pvpRounds = 0; g_cfg.menuDecor = 99; std::string wild = ConfigToJson(""), e; ConfigFromJson(wild, nullptr, &e);
         CHECK(g_cfg.pvpHpHis == 1000.f && g_cfg.pvpRounds == 1 && g_cfg.menuDecor == 5);
@@ -151,10 +151,12 @@ int main(int argc, char** argv) {
     }
     {   // 3.0: folded and hidden tabs, "reset the look" keeps everything else
         Config keep = g_cfg;
-        g_cfg.menuFold = 1024; g_cfg.menuHide = 2047; g_cfg.menuOrder = "3,1"; g_cfg.blurTint = 7; g_cfg.menuCardRadius = -4;
+        g_cfg.menuHide = 8191; g_cfg.menuStyle = 1; g_cfg.grannyModel = "file:мой\\кот.obj"; g_cfg.grannyBright = 99; g_cfg.grannyTurn = -3; g_cfg.menuOrder = "3,1"; g_cfg.blurTint = 7; g_cfg.menuCardRadius = -4;
         std::string js = ConfigToJson(""), e; CHECK(ConfigFromJson(js, nullptr, &e));
-        CHECK(g_cfg.menuFold == 1024 && g_cfg.menuHide == 2047 && g_cfg.menuOrder == "3,1" && g_cfg.blurTint == 1.f && g_cfg.menuCardRadius == 0.f);
-        Config t; CHECK(ThemeBuiltinConfig(12, t) && t.menuOrder == "3,1" && t.menuHide == 2047 && t.blurHud);   // a theme does not touch the tabs
+        CHECK(g_cfg.menuStyle == 0 && g_cfg.grannyModel == "file:мой\\кот.obj" && g_cfg.grannyBright == 3.f && g_cfg.grannyTurn == 0);     // 1 was the list
+        { std::string old = js; size_t p = old.find("\"menu_order\""); old.insert(p, "\"menu_fold\": 5, \"menu_col_w\": 400, "); CHECK(ConfigFromJson(old, nullptr, &e) && ConfigToJson("").find("menu_fold") == std::string::npos); }   // settings of older versions
+        CHECK(g_cfg.menuHide == 8191 && g_cfg.menuOrder == "3,1" && g_cfg.blurTint == 1.f && g_cfg.menuCardRadius == 0.f);
+        Config t; CHECK(ThemeBuiltinConfig(12, t) && t.menuOrder == "3,1" && t.menuHide == 8191 && t.blurHud);   // a theme does not touch the tabs
         g_cfg.god = true; g_cfg.menuKey = VK_F7; g_cfg.cuiLayout = 3;
         size_t undo = ThemeUndoCount(); ThemeResetWindow();
         CHECK(g_cfg.god && g_cfg.menuKey == VK_F7 && g_cfg.cuiLayout == 3 && g_cfg.menuHide == 0 && g_cfg.menuOrder.empty() && g_cfg.blurTint == Config().blurTint && ThemeUndoCount() >= undo);

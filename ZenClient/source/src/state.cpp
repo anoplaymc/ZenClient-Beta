@@ -295,12 +295,10 @@ Entry g_entries[] = {
     {"menu_icons", 'b', &g_cfg.menuIcons},
     {"menu_glow", 'b', &g_cfg.menuGlow},
     {"menu_style", 'i', &g_cfg.menuStyle, 0, 3},
-    {"menu_col_w", 'f', &g_cfg.menuColW, 280.f, 560.f},
-    {"menu_fold", 'i', &g_cfg.menuFold, 0, 2047},
     {"menu_decor", 'i', &g_cfg.menuDecor, 0, 5},
     {"menu_decor_k", 'f', &g_cfg.menuDecorK, 0.2f, 2.f},
     {"menu_side_right", 'b', &g_cfg.menuSideRight},
-    {"menu_hide", 'i', &g_cfg.menuHide, 0, 2047},
+    {"menu_hide", 'i', &g_cfg.menuHide, 0, 8191},
     {"menu_order", 's', &g_cfg.menuOrder},
     {"menu_font", 'i', &g_cfg.menuFont, 0, 6},
     {"menu_row", 'f', &g_cfg.menuRow, 0.85f, 1.4f},
@@ -346,6 +344,10 @@ Entry g_entries[] = {
     {"pvp_grab", 'b', &g_cfg.pvpGrab},
     {"pvp_heal", 'b', &g_cfg.pvpHeal},
     {"pvp_fx", 'b', &g_cfg.pvpFx},
+    {"granny_model", 's', &g_cfg.grannyModel},
+    {"granny_bright", 'f', &g_cfg.grannyBright, 0.3f, 3.f},
+    {"granny_turn", 'i', &g_cfg.grannyTurn, 0, 3},
+    {"granny_up", 'i', &g_cfg.grannyUp, 0, 1},
     // hitboxes
     {"esp_npc_mask", 'i', &g_cfg.espNpcMask},
     {"esp_npc_dist", 'f', &g_cfg.espNpcDist, 5.f, 300.f},
@@ -430,7 +432,9 @@ static void ConfigSanitize(Config& c) {
     if (!(c.animSpeed >= 0.25f && c.animSpeed <= 3.f)) c.animSpeed = 1.f;
     if (!(c.fbStrength >= 0.1f && c.fbStrength <= 3.f)) c.fbStrength = 1.f;
     for (float& x : c.accent) if (!(x >= 0 && x <= 1)) x = 0.5f;
-    if (c.tab < 0 || c.tab > 10) c.tab = 0;
+    if (c.tab < 0 || c.tab > 12) c.tab = 0;
+    if (c.menuStyle == 1) c.menuStyle = 0;             // the list is gone
+    if (c.grannyModel.size() > 300) c.grannyModel.clear();
     for (auto& e : g_entries) {
         if (!(e.lo < e.hi)) continue;
         if (e.type == 'f') { float& v = *static_cast<float*>(In(c, e)); v = v == v ? std::clamp(v, e.lo, e.hi) : e.lo; }
@@ -808,11 +812,11 @@ static std::string SettingLabel(const std::string& key) {
         {"hud_on", "Информационная панель"}, {"radar_on", "Радар"}, {"accent", "Акцентный цвет"}};
     if (auto it = exact.find(key); it != exact.end()) return it->second;
     static const std::pair<const char*, const char*> prefix[] = {{"cui_", "Интерфейс"}, {"accent_", "Акцент"}, {"menu_", "Меню"}, {"wm_", "Водяной знак"},
-        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"blur_", "Блюр"}};
+        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"granny_", "Моделька Бабки"}, {"blur_", "Блюр"}};
     static const std::map<std::string, const char*> names = {
         {"menu_w", "ширина"}, {"menu_h", "высота"}, {"menu_side", "ширина боковой панели"}, {"menu_radius", "скругление"}, {"menu_dim", "затемнение игры"},
         {"menu_bg", "цвет фона"}, {"menu_anim", "анимация открытия"}, {"menu_status", "статус игры"}, {"menu_desc", "описания"}, {"menu_icons", "значки вкладок"},
-        {"menu_glow", "линия сверху"}, {"menu_style", "вид"}, {"menu_col_w", "ширина колонок"}, {"menu_fold", "свёрнутые колонки"},
+        {"menu_glow", "линия сверху"}, {"menu_style", "вид"},
         {"menu_side_right", "вкладки справа"}, {"menu_hide", "скрытые вкладки"}, {"menu_order", "порядок вкладок"}, {"menu_font", "шрифт"}, {"menu_row", "высота строк"},
         {"menu_gap", "отступ между строками"}, {"menu_fill", "заливка фона"}, {"menu_bg2", "второй цвет фона"}, {"menu_fill_angle", "угол градиента"}, {"menu_pattern", "узор"},
         {"menu_pattern_a", "заметность узора"}, {"menu_outline", "контур окна"}, {"menu_shadow", "тень окна"}, {"menu_text", "цвет текста"}, {"menu_text2", "цвет пояснений"},
@@ -820,7 +824,7 @@ static std::string SettingLabel(const std::string& key) {
         {"menu_switch", "вид переключателей"}, {"menu_slider", "вид ползунков"}, {"accent_rainbow", "радуга"}, {"accent_rainbow_speed", "скорость радуги"},
         {"blur_on", "включён"}, {"blur_power", "сила"}, {"blur_tint", "плотность стекла"}, {"blur_sat", "насыщенность"}, {"blur_menu", "окно ZenClient"}, {"blur_cui", "меню игры"},
         {"blur_toast", "уведомления"}, {"blur_hud", "водяной знак, панель и радар"}, {"blur_back", "игра за меню"},
-        {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"pvp_mode", "выбранный режим"}, {"pvp_best_wave", "рекорд волн"}, {"pvp_best_kills", "рекорд на время"}, {"pvp_best_time", "рекорд выживания"}, {"pvp_level", "уровень врагов"}, {"pvp_rounds", "побед до конца"}, {"pvp_hp_mine", "ваше здоровье"},
+        {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"granny_model", "модель"}, {"granny_bright", "яркость"}, {"granny_turn", "поворот"}, {"granny_up", "верх модели"}, {"pvp_mode", "выбранный режим"}, {"pvp_best_wave", "рекорд волн"}, {"pvp_best_kills", "рекорд на время"}, {"pvp_best_time", "рекорд выживания"}, {"pvp_level", "уровень врагов"}, {"pvp_rounds", "побед до конца"}, {"pvp_hp_mine", "ваше здоровье"},
         {"pvp_hp_his", "здоровье врагов"}, {"pvp_dmg_mine", "ваш урон"}, {"pvp_dmg_his", "урон деда"}, {"pvp_respawn", "возвращение врагов"}, {"pvp_hunt", "враги ищут вас"},
         {"pvp_grab", "захват вблизи"}, {"pvp_heal", "лечение за убийство"}, {"pvp_fx", "эффекты попаданий"}, {"wm_pos", "место"}, {"wm_style", "стиль"}, {"wm_name", "название"}, {"wm_fps", "FPS"}, {"wm_time", "время"}, {"wm_coins", "монеты"},
         {"wm_status", "статус"}, {"wm_dot", "индикатор"}, {"wm_day", "день"}, {"wm_text", "текст"}, {"wm_scale", "размер"}, {"wm_alpha", "непрозрачность"},
@@ -1156,7 +1160,7 @@ static bool NotInTheme(const char* k) {
                                  "cui_popup_primary_in", "cui_auto_more", "cui_more_label", "cui_title1", "cui_title2", "cui_tag_text", "cui_coins",
                                  "cui_pause", "cui_pause_title", "cui_hint", "cui_back_btn", "cui_header", "cui_tag", "cui_primary_place", "cui_scale", "cui_popup_w",
                                  "menu_key", "menu_scale", "menu_w", "menu_h", "menu_side", "menu_status",
-                                 "menu_style", "menu_col_w", "menu_fold", "menu_side_right", "menu_hide", "menu_order", "menu_font", "menu_row", "menu_gap"};
+                                 "menu_style", "menu_side_right", "menu_hide", "menu_order", "menu_font", "menu_row", "menu_gap"};
     for (auto s : skip) if (!strcmp(k, s)) return true;
     static const char* pre[] = {"cui_", "accent_", "menu_", "blur_", "wm_bg_", "wm_style", "wm_border", "toast_anim", "toast_style", "toast_alpha"};
     for (auto p : pre) if (!strncmp(k, p, strlen(p))) return false;

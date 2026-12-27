@@ -5,6 +5,7 @@
 #include "version.hpp"
 #include "log.hpp"
 #include "blur.hpp"
+#include "models.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_impl_dx11.h"
@@ -17,6 +18,8 @@
 #include <unordered_map>
 #include <algorithm>
 #include <thread>
+#include <mutex>
+#include <d3d11.h>
 #include <deque>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -162,7 +165,7 @@ void TextWrapped(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const char* t, fl
 float WrappedHeight(ImFont* f, const char* t, float w) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, w, t).y; }
 
 // ------------------------------------------------------------------ icons (vector)
-enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX };
+enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MASK };
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     float th = 1.6f * S;
     switch (ic) {
@@ -250,6 +253,17 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
         dl->AddRect(ImVec2(c.x - r * 0.95f, c.y - r * 0.80f), ImVec2(c.x + r * 0.95f, c.y - r * 0.28f), col, 1.5f * S, 0, th);
         dl->AddRect(ImVec2(c.x - r * 0.78f, c.y - r * 0.28f), ImVec2(c.x + r * 0.78f, c.y + r * 0.85f), col, 1.5f * S, 0, th);
         dl->AddLine(ImVec2(c.x - r * 0.24f, c.y + r * 0.10f), ImVec2(c.x + r * 0.24f, c.y + r * 0.10f), col, th);
+        break;
+    case IC_HOME:
+        dl->PathLineTo(ImVec2(c.x - r * 1.0f, c.y - r * 0.05f)); dl->PathLineTo(ImVec2(c.x, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x + r * 1.0f, c.y - r * 0.05f));
+        dl->PathStroke(col, 0, th);
+        dl->PathLineTo(ImVec2(c.x - r * 0.68f, c.y - r * 0.1f)); dl->PathLineTo(ImVec2(c.x - r * 0.68f, c.y + r * 0.85f)); dl->PathLineTo(ImVec2(c.x + r * 0.68f, c.y + r * 0.85f)); dl->PathLineTo(ImVec2(c.x + r * 0.68f, c.y - r * 0.1f));
+        dl->PathStroke(col, 0, th);
+        break;
+    case IC_MASK:
+        dl->PathLineTo(ImVec2(c.x - r * 0.8f, c.y - r * 0.75f)); dl->PathLineTo(ImVec2(c.x + r * 0.8f, c.y - r * 0.75f)); dl->PathLineTo(ImVec2(c.x + r * 0.72f, c.y + r * 0.2f)); dl->PathLineTo(ImVec2(c.x, c.y + r * 0.95f)); dl->PathLineTo(ImVec2(c.x - r * 0.72f, c.y + r * 0.2f));
+        dl->PathStroke(col, ImDrawFlags_Closed, th);
+        for (int i = -1; i <= 1; i += 2) dl->AddCircleFilled(ImVec2(c.x + i * r * 0.34f, c.y - r * 0.2f), r * 0.16f, col, 10);
         break;
     case IC_CROSS:
         dl->AddLine(ImVec2(c.x - r * 0.42f, c.y - r * 0.42f), ImVec2(c.x + r * 0.42f, c.y + r * 0.42f), col, th * 1.3f);
@@ -858,8 +872,10 @@ const TabDef kTabs[] = {
     {"Кейбинды", "Действия и функции на клавишах", IC_KEYS},
     {"Режимы", "Дуэли, волны, выживание и другие режимы", IC_TARGET},
     {"Предметы", "Любой предмет сразу в руки", IC_BOX},
+    {"Главная", "Состояние игры, быстрые функции и разделы", IC_HOME},
+    {"Модели", "Другая внешность для Бабки", IC_MASK},
 };
-const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4;
+const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabModels = 12;
 // The tabs that are shown, in the user's order. The one with these settings cannot be hidden.
 const std::vector<int>& TabList() {
     static std::vector<int> v;
@@ -871,6 +887,7 @@ const std::vector<int>& TabList() {
     std::vector<int> all;
     auto add = [&](int i) { if (i >= 0 && i < kTabCount && std::find(all.begin(), all.end(), i) == all.end()) all.push_back(i); };
     for (const char* p = order.c_str(); *p;) { char* e; long i = strtol(p, &e, 10); if (e == p) { ++p; continue; } add((int)i); p = e; }
+    if (std::find(all.begin(), all.end(), kTabHome) == all.end()) all.insert(all.begin(), kTabHome);      // first, unless the user moved it
     for (int i = 0; i < kTabCount; ++i) add(i);
     for (int i : all) if (i == kTabTheme || !(hide >> i & 1)) v.push_back(i);
     return v;
@@ -1113,6 +1130,8 @@ void TabClient() {
 #include "items.hpp"
 #include "ui_items.inl"
 #include "ui_theme.inl"
+#include "ui_models.inl"
+#include "ui_home.inl"
 
 void DrawTab(int i) {
     switch (i) {
@@ -1127,6 +1146,8 @@ void DrawTab(int i) {
     case kTabKeys: TabKeys(); break;
     case kTabPvp: TabModes(); break;
     case kTabItems: TabItems(); break;
+    case kTabHome: TabHome(); break;
+    case kTabModels: TabModels(); break;
     }
 }
 
@@ -1195,7 +1216,6 @@ void DrawMenu(ImVec2 disp) {
     if (alone && g_cfg.menuDim > 0.001f) bg->AddRectFilled(ImVec2(0, 0), disp, IM_COL32(0, 0, 0, (int)(255 * g_cfg.menuDim * e)));
     if (g_cfg.menuDecor) DecorScreen(bg, disp);
     struct GlassMark { GlassMark() { g_menuGlass = Glass(g_cfg.blurMenu); } ~GlassMark() { g_menuGlass = false; } } glassMark;
-    if (style == 1) { DrawMenuList(disp, e, bgCol); return; }
 
     ImVec2 pos = g_menuPos;
     if (style == 3) pos = ImVec2(-(1 - e) * size.x * 0.4f, 0.f);
@@ -1446,6 +1466,9 @@ void Toast(const std::string& text, int kind, int cat) {
 void UiInit(float w, float h) {
     BuildFonts(h);
     ApplyColors();
+    static bool first = true;
+    if (first) g_cfg.tab = kTabHome;       // every launch begins with it
+    first = false;
     LOG("ui init scale=%.2f", S);
 }
 
@@ -1480,7 +1503,7 @@ bool UiPauseActive() {
     return pause && !g_open && !g_disclaimerOpen;
 }
 
-bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.menuStyle == 1); }
+bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && g_cfg.tab == kTabKeys; }
 void UiCancelKey() { g_bindCapture = -1; }
 bool UiKeyUsed(int vk) { return BindOwner(vk) >= 0; }
 void UiKeyDown(int vk) {
@@ -1516,6 +1539,7 @@ void UiFrame(float dt) {
     g_overGlass = false;
     if (BlurReady()) BlurSettings(g_cfg.blurPower, g_cfg.blurSat);
     ProcessFileDialog();
+    ModelSync();
     if (!UiCapturingKey()) g_bindCapture = -1;
     if (!g_open && ThemePreviewActive()) {   // the menu was closed without a decision
         ThemePreviewEnd(false);

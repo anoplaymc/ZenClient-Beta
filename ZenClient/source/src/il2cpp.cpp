@@ -47,6 +47,7 @@ API(void, il2cpp_thread_detach, (void* thread))
 API(void*, il2cpp_field_get_type, (void* field))
 API(void*, il2cpp_class_get_nested_types, (void* klass, void** iter))
 API(Il2CppObject*, il2cpp_object_new, (void* klass))
+API(Il2CppArray*, il2cpp_array_new, (void* elementKlass, uintptr_t length))
 #undef API
 
 static void* g_domain = nullptr;
@@ -74,7 +75,7 @@ bool Init() {
     L(il2cpp_class_get_methods); L(il2cpp_method_get_name); L(il2cpp_method_get_param_count);
     L(il2cpp_method_get_param); L(il2cpp_method_is_generic); L(il2cpp_class_get_parent);
     L(il2cpp_image_get_class_count); L(il2cpp_class_get_fields); L(il2cpp_field_get_name); L(il2cpp_image_get_class);
-    L(il2cpp_field_get_type); L(il2cpp_class_get_nested_types); L(il2cpp_object_new);
+    L(il2cpp_field_get_type); L(il2cpp_class_get_nested_types); L(il2cpp_object_new); L(il2cpp_array_new);
 #undef L
     if (!ok) return false;
     // il2cpp_domain_get() lazily creates the domain, so calling it before the runtime has started
@@ -213,6 +214,7 @@ Il2CppObject* Invoke(const MethodInfo* m, void* obj, void** args, bool* ok) {
 
 void* Unbox(Il2CppObject* o) { return o ? il2cpp_object_unbox(o) : nullptr; }
 
+Il2CppArray* NewArray(void* elementKlass, size_t n) { return elementKlass ? il2cpp_array_new(elementKlass, n) : nullptr; }
 uint32_t GcNew(Il2CppObject* o) { return o ? il2cpp_gchandle_new(o, false) : 0; }
 Il2CppObject* GcGet(uint32_t h) { return h ? il2cpp_gchandle_get_target(h) : nullptr; }
 void GcFree(uint32_t h) { if (h) il2cpp_gchandle_free(h); }

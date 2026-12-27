@@ -52,7 +52,7 @@ float TakeEdge(int edge, float h, float dispH, float extra = 0.f) {
 }
 
 // The full-screen looks of the menu have buttons where the panel and the radar are.
-bool MenuCovers() { return g_open && (g_cfg.menuStyle == 1 || g_cfg.menuStyle == 3); }
+bool MenuCovers() { return g_open && g_cfg.menuStyle == 3; }
 void DrawHud(ImDrawList* dl, ImVec2 disp) {
     const Config& c = g_cfg;
     static float anim = 0.f;

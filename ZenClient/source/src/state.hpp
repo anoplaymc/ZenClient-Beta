@@ -117,9 +117,7 @@ struct Config {
     int menuAnim = 0;              // 0 rise, 1 slide, 2 fade, 3 none
     int menuKey = 0;               // index into kMenuKeys (ui.cpp)
     bool menuStatus = true;        // game state in the sidebar
-    int menuStyle = 0;             // 0 window, 1 list (a column per section, whole screen), 2 tabs on top, 3 side panel
-    float menuColW = 330.f;        // list: least width of a column
-    int menuFold = 0;              // list: folded columns, bit per section
+    int menuStyle = 0;             // 0 window, 2 tabs on top, 3 side panel (1 was the list, gone in 3.0.2)
     int menuDecor = 0;             // 0 none, 1 New Year, 2 Halloween, 3 sakura, 4 matrix, 5 space
     float menuDecorK = 1.f;        // how much of it
     bool menuSideRight = false;    // the tabs on the right side of the window
@@ -162,6 +160,10 @@ struct Config {
     bool pvpGrab = false;          // he can also grab the player up close
     bool pvpHeal = true;           // a won round restores the health
     bool pvpFx = true;             // red edges and the hit mark
+    // ---- another look for Granny
+    std::string grannyModel;       // "" her own, else a key of models.hpp
+    float grannyBright = 1.f;
+    int grannyTurn = 0, grannyUp = 0;            // files: quarter turns, 0 Y is up / 1 Z is up
     // ---- watermark
     int wmPos = 0;                 // 0 top centre, 1 top left, 2 top right, 3 bottom left, 4 bottom centre, 5 bottom right
     int wmStyle = 0;               // 0 pill, 1 rectangle, 2 text only
@@ -307,6 +309,9 @@ struct Snapshot {
     int dayMax = 0;                     // last day (5, or 6 with the extra day)
     PvpSnap pvp;
     int held = -1;                      // item in the hands (kGameItems), only while the menu is open
+    int modelState = 0;                 // look of Granny: 0 off, 1 loading, 2 nobody to dress, 3 failed, 4 worn
+    int modelCount = 0;                 // how many of her wear it
+    std::string modelText;
     std::vector<UiElem> ui;
     std::vector<std::string> uiTexts;   // texts of the pause screen; "name\tvalue" = two columns
     bool uiLoading = false;
