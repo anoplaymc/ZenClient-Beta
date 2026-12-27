@@ -9,7 +9,9 @@
 #include <d3d11.h>
 #include <tlhelp32.h>
 #include <shellapi.h>
-#include <shlobj.h>
+#include <commdlg.h>
+#include <wincodec.h>
+#include <vector>
 #include <string>
 #include <atomic>
 #include <thread>
@@ -166,7 +168,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_NCHITTEST: {
         POINT p{(short)LOWORD(l), (short)HIWORD(l)};
         ScreenToClient(h, &p);
-        if (p.y >= 0 && p.y < TITLE_H && p.x < W - 110) return HTCAPTION;  // drag by the title bar
+        if (p.y >= 0 && p.y < TITLE_H && p.x < W - 150) return HTCAPTION;  // drag by the title bar
         return HTCLIENT;
     }
     case WM_SIZE:
@@ -233,10 +235,14 @@ void Download(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
     dl->AddLine(ImVec2(c.x - r * 0.8f, c.y + r), ImVec2(c.x + r * 0.8f, c.y + r), col, 2.f);
 }
 
+#include "look.inl"
+
 // Frosted panel over whatever has been drawn so far (BlurCapture must have been called on this list).
 void GlassPanel(ImDrawList* dl, ImVec2 a, ImVec2 b, float R, float density) {
-    BlurRect(dl, a, b, R, g_alpha);
-    dl->AddRectFilled(a, b, Fade(RGBA(15, 17, 22, BlurReady() ? density : 0.94f), g_alpha), R);
+    R *= g_look.radius / 18.f;
+    density = std::clamp(density * g_look.density * 2.f, 0.f, 1.f);
+    if (g_look.glass) BlurRect(dl, a, b, R, g_alpha);
+    dl->AddRectFilled(a, b, Fade(RGBA(15, 17, 22, !g_look.glass ? density : BlurReady() ? density : 0.94f), g_alpha), R);
     dl->AddRect(a, b, Fade(RGBA(255, 255, 255, 0.09f), g_alpha), R);
 }
 
@@ -251,15 +257,27 @@ bool BigButton(const char* id, const char* title, const char* sub, ImVec2 p, ImV
     float pr = Anim(ImGui::GetID("p"), ImGui::IsItemActive() && enabled ? 1.f : 0.f, 30.f);
     float en = Anim(ImGui::GetID("e"), enabled ? 1.f : 0.f, 10.f);
     ImGui::PopID();
-    float sh = pr * 2.f, R = 16.f, al = g_alpha * (0.45f + 0.55f * en);
+    const int kind = g_look.button;
+    float sh = pr * 2.f, R = 16.f * g_look.radius / 18.f, al = g_alpha * (0.45f + 0.55f * en);
     ImVec2 a(p.x + sh, p.y + sh), b(p.x + size.x - sh, p.y + size.y - sh);
     for (int i = 5; i >= 1; --i) {
         float g = i * (2.f + 2.5f * ht);
         dl->AddRectFilled(ImVec2(a.x - g, a.y - g + 4), ImVec2(b.x + g, b.y + g + 4), Fade(Accent(0.035f + 0.03f * ht), al * en), R + g);
     }
-    dl->AddRectFilled(a, b, Fade(AccentMix(0.10f * ht), al), R);
-    dl->AddRectFilled(ImVec2(a.x + 2, a.y + 1), ImVec2(b.x - 2, (a.y + b.y) * 0.5f), Fade(RGBA(255, 255, 255, 0.09f + 0.05f * ht), al), R, ImDrawFlags_RoundCornersTop);
     ImU32 tc = OnAccent();
+    if (kind == 2) {
+        dl->AddRectFilled(a, b, Fade(RGBA(12, 14, 18, 0.55f), al), R);
+        dl->AddRectFilled(a, b, Fade(Accent(0.10f + 0.12f * ht), al), R);
+        dl->AddRect(a, b, Fade(Accent(), al), R, 0, 2.f);
+        tc = AccentMix(0.55f);
+    } else {
+        int v0 = dl->VtxBuffer.Size;
+        dl->AddRectFilled(a, b, Fade(AccentMix(0.10f * ht), al), R);
+        if (kind == 1) {
+            ImU32 to = Lerp(Accent(), ImGui::ColorConvertFloat4ToU32(ImVec4(g_accent[2], g_accent[0], g_accent[1], 1)), 0.45f);
+            ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, a, b, AccentMix(0.10f * ht), to);
+        } else dl->AddRectFilled(ImVec2(a.x + 2, a.y + 1), ImVec2(b.x - 2, (a.y + b.y) * 0.5f), Fade(RGBA(255, 255, 255, 0.09f + 0.05f * ht), al), R, ImDrawFlags_RoundCornersTop);
+    }
     ImVec2 ic(a.x + 40, (a.y + b.y) * 0.5f);
     dl->AddCircleFilled(ic, 20, Fade(RGBA(0, 0, 0, 0.14f), al), 32);
     if (update) Download(dl, ic, 8, Fade(tc, al)); else Play(dl, ImVec2(ic.x + 1 + ht * 2, ic.y), 8, Fade(tc, al));
@@ -330,32 +348,30 @@ void LoadNotes() {
 }
 void StartGame() { g_state = St::Starting; std::thread([] { Launch(true); }).detach(); }
 void PickChannel(int ch) { if (upd::SetChannel(ch)) g_checkFrom = g_time; }
-void OpenFolder(const std::wstring& path) { ShellExecuteW(g_hwnd, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
 
 const char* const kChannelName[] = {"Стабильный", "Бета-тест"};
 const char* const kChannelText[] = {"Проверенные версии", "Ранний доступ, обновления обязательны"};
 ImU32 ChannelColor(int ch) { return ch == upd::Beta ? RGBA(255, 176, 66) : RGBA(52, 211, 120); }
 
-// One line of the list. dot: colour of the channel, 0 = an action.
+// One channel in the list.
 bool ListItem(const char* id, const char* title, const char* text, ImU32 dot, bool selected, bool enabled) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 p = ImGui::GetCursorScreenPos(), size(ImGui::GetContentRegionAvail().x, text ? 46.f : 31.f);
+    ImVec2 p = ImGui::GetCursorScreenPos(), size(ImGui::GetContentRegionAvail().x, 46.f);
     bool pressed = ImGui::InvisibleButton(id, size) && enabled;
     float ht = Anim(ImGui::GetID(id), ImGui::IsItemHovered() && enabled ? 1.f : 0.f, 18.f), al = g_alpha * (enabled ? 1.f : 0.4f);
     ImVec2 b(p.x + size.x, p.y + size.y);
     if (selected) dl->AddRectFilled(p, b, Fade(Accent(0.14f), al), 9);
     if (ht > 0.01f) dl->AddRectFilled(p, b, Fade(RGBA(255, 255, 255, 0.07f * ht), al), 9);
-    float cy = text ? p.y + 16 : p.y + size.y * 0.5f;
-    if (dot) dl->AddCircleFilled(ImVec2(p.x + 16, cy), 4.f, Fade(dot, al), 16);
-    else dl->AddCircle(ImVec2(p.x + 16, cy), 3.f, Fade(Lerp(RGBA(120, 126, 138), Accent(), ht), al), 12, 1.4f);
+    float cy = p.y + 16;
+    dl->AddCircleFilled(ImVec2(p.x + 16, cy), 4.f, Fade(dot, al), 16);
     dl->AddText(F_Item, F_Item->FontSize, ImVec2(p.x + 32, cy - F_Item->FontSize * 0.5f), Fade(RGBA(236, 238, 242), al), title);
-    if (text) dl->AddText(F_Small, F_Small->FontSize, ImVec2(p.x + 32, p.y + 26), Fade(RGBA(150, 156, 168), al), text);
+    dl->AddText(F_Small, F_Small->FontSize, ImVec2(p.x + 32, p.y + 26), Fade(RGBA(150, 156, 168), al), text);
     if (selected) Check(dl, ImVec2(b.x - 18, p.y + size.y * 0.5f), 6, Fade(Accent(), al));
     return pressed;
 }
 
-// The list above the start button: channel of the updates and actions, in groups. Opens upwards.
-void OptionsList(ImVec2 p, ImVec2 size, const upd::Info& u, bool locked) {
+// The list above the start button: the channels of updates. Opens upwards. The chosen one again = check again.
+void ChannelList(ImVec2 p, ImVec2 size, const upd::Info& u, bool locked) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGui::SetCursorScreenPos(p);
     bool was = ImGui::IsPopupOpen("##list");
@@ -389,24 +405,11 @@ void OptionsList(ImVec2 p, ImVec2 size, const upd::Info& u, bool locked) {
         ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
         BlurCapture(pl);
         GlassPanel(pl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), 15, 0.66f);
-        auto group = [&](const char* name, bool first) {
-            ImVec2 g = ImGui::GetCursorScreenPos();
-            float top = first ? 4.f : 10.f;
-            if (!first) pl->AddLine(ImVec2(g.x + 8, g.y + 4), ImVec2(wp.x + ws.x - 16, g.y + 4), Fade(RGBA(255, 255, 255, 0.07f), g_alpha));
-            pl->AddText(F_Small, F_Small->FontSize, ImVec2(g.x + 10, g.y + top), Fade(RGBA(130, 136, 148), g_alpha), name);
-            ImGui::Dummy(ImVec2(1, top + 18));
-        };
-        group("КАНАЛ ОБНОВЛЕНИЙ", true);
         for (int i = 0; i < 2; ++i) {
             ImGui::PushID(i);
-            if (ListItem("##ch", kChannelName[i], kChannelText[i], ChannelColor(i), u.channel == i, !locked) && u.channel != i) { PickChannel(i); ImGui::CloseCurrentPopup(); }
+            if (ListItem("##ch", kChannelName[i], kChannelText[i], ChannelColor(i), u.channel == i, !locked)) { PickChannel(i); ImGui::CloseCurrentPopup(); }
             ImGui::PopID();
         }
-        group("ОБНОВЛЕНИЯ", false);
-        if (ListItem("##chk", u.state == upd::State::Checking ? "Проверяю…" : "Проверить сейчас", nullptr, 0, false, !locked && u.state != upd::State::Checking)) { PickChannel(u.channel); ImGui::CloseCurrentPopup(); }
-        group("ПАПКИ", false);
-        if (ListItem("##f1", "Папка игры", nullptr, 0, false, true)) { OpenFolder(g_dir); ImGui::CloseCurrentPopup(); }
-        if (ListItem("##f2", "Конфиги и темы ZenClient", nullptr, 0, false, Exists(g_dir + L"ZenClient"))) { OpenFolder(g_dir + L"ZenClient"); ImGui::CloseCurrentPopup(); }
         g_alpha = keep;
         ImGui::EndPopup();
     }
@@ -420,19 +423,8 @@ void DrawUi() {
     g_intro = Approach(g_intro, 1.f, 5.f);
     float e = EaseOut(g_intro);
     const upd::Info u = upd::Get();
-    // ---- background: soft lights that slowly move, seen through the glass panels
-    bg->AddRectFilled(ImVec2(0, 0), disp, RGBA(8, 9, 12));
-    const ImVec4 ac(g_accent[0], g_accent[1], g_accent[2], 1);
-    auto light = [&](ImVec2 c, float r, ImVec4 col, float k) {
-        for (int i = 30; i >= 1; --i) { col.w = k * e; bg->AddCircleFilled(c, r * i / 30.f, ImGui::ColorConvertFloat4ToU32(col), 96); }
-    };
-    light(ImVec2(disp.x * (0.78f + 0.07f * std::sin(g_time * 0.21f)), disp.y * (0.30f + 0.12f * std::cos(g_time * 0.27f))), 300, ac, 0.013f);
-    light(ImVec2(disp.x * (0.22f + 0.08f * std::cos(g_time * 0.17f)), disp.y * (0.86f + 0.08f * std::sin(g_time * 0.23f))), 280, ImVec4(ac.x * 0.45f + 0.10f, ac.y * 0.35f + 0.10f, ac.z * 0.5f + 0.45f, 1), 0.012f);
-    for (int i = 0; i < 9; ++i) {                 // small sparks
-        float t = std::fmod(g_time * (0.018f + 0.004f * (i % 4)) + i * 0.37f, 1.f), x = disp.x * std::fmod(0.13f + i * 0.271f, 1.f) + 18 * std::sin(g_time * 0.4f + i);
-        bg->AddCircleFilled(ImVec2(x, disp.y * (1.05f - 1.1f * t)), 1.4f + (i % 3) * 0.7f, Accent(0.35f * e * std::sin(t * IM_PI)), 12);
-    }
-    bg->AddRect(ImVec2(0, 0), disp, RGBA(255, 255, 255, 0.08f));
+    DrawBackground(bg, disp, e);
+    if (g_lookDirty > 0 && (g_lookDirty -= g_dt) <= 0) SaveLook();
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(disp);
@@ -440,20 +432,40 @@ void DrawUi() {
     ImGui::Begin("##launcher", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     g_alpha = e;
-    const float M = 36, colW = 312, rx = disp.x - M - colW + (1 - e) * 24, lx = M - (1 - e) * 24;
+    const float M = 36, colW = 312, lx = M - (1 - e) * 24;
+    const float rx = g_look.left ? lx : disp.x - M - colW + (1 - e) * 24;                  // the column with the button
+    const float nx = g_look.left ? M * 2 + colW + (1 - e) * 24 : lx;                         // the card
 
     // ---- title bar
     const std::string head = u.state == upd::State::Checking ? "Проверяю обновления…" : u.back ? "Доступна стабильная версия" : u.found ? "Есть обновление " + u.version : u.state == upd::State::Latest ? "Последняя версия" : u.error;
     dl->AddCircleFilled(ImVec2(M + 5, 27), 4.f + 3.f * (0.5f + 0.5f * std::sin(g_time * 3.f)), Fade(ChannelColor(u.channel), e * 0.2f), 20);
     dl->AddCircleFilled(ImVec2(M + 5, 27), 4.f, Fade(ChannelColor(u.channel), e), 20);
     Tx(dl, F_Small, ImVec2(M + 20, 19), RGBA(150, 156, 168), head.c_str());
+    {
+        // the look of the launcher
+        ImVec2 p(disp.x - 140, 12);
+        ImGui::SetCursorScreenPos(p);
+        if (ImGui::InvisibleButton("##lookbtn", ImVec2(38, 30))) g_lookOpen = !g_lookOpen;
+        float ht = Anim(ImGui::GetID("##lookbtn"), ImGui::IsItemHovered() || g_lookOpen ? 1.f : 0.f, 16.f);
+        if (ht > 0.01f) dl->AddRectFilled(p, ImVec2(p.x + 38, p.y + 30), RGBA(255, 255, 255, 0.08f * ht), 8.f);
+        ImU32 c = Lerp(RGBA(160, 166, 178), Accent(), ht);
+        for (int i = 0; i < 3; ++i) {
+            float y = p.y + 9 + i * 6, k = p.x + (i == 1 ? 23.f : 15.f);
+            dl->AddLine(ImVec2(p.x + 12, y), ImVec2(p.x + 27, y), c, 1.5f);
+            dl->AddCircleFilled(ImVec2(k, y), 2.6f, c, 12);
+        }
+    }
     if (TitleButton("##min", ImVec2(disp.x - 96, 12), ImVec2(38, 30), false)) ShowWindow(g_hwnd, SW_MINIMIZE);
     if (TitleButton("##close", ImVec2(disp.x - 52, 12), ImVec2(38, 30), true)) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
 
     // ---- name, version, channel
-    Tx(dl, F_Small, ImVec2(lx, 84), Accent(), "G R A N N Y   L E G A C Y");
-    Tx(dl, F_Huge, ImVec2(lx - 2, 102), RGBA(240, 242, 246), "Zen");
-    Tx(dl, F_Huge, ImVec2(lx - 2 + TS(F_Huge, "Zen").x, 102), Accent(), "Client");
+    Tx(dl, F_Small, ImVec2(lx, 84), Accent(), g_look.tag.c_str());
+    {
+        const char *t1 = g_look.title1.c_str(), *t2 = g_look.title2.c_str();
+        float w1 = TS(F_Huge, t1).x, k = std::min(1.f, (disp.x - 2 * M) / std::max(1.f, w1 + TS(F_Huge, t2).x)), y = 102 + F_Huge->FontSize * (1 - k) * 0.6f;
+        dl->AddText(F_Huge, F_Huge->FontSize * k, ImVec2(lx - 2, y), Fade(RGBA(240, 242, 246), e), t1);
+        dl->AddText(F_Huge, F_Huge->FontSize * k, ImVec2(lx - 2 + w1 * k, y), Fade(Accent(), e), t2);
+    }
     float px = lx;
     auto pill = [&](const std::string& s, ImU32 c) {
         ImVec2 ts = TS(F_Small, s.c_str());
@@ -462,9 +474,11 @@ void DrawUi() {
         Tx(dl, F_Small, ImVec2(px + 11, 184 - ts.y * 0.5f), c, s.c_str());
         px += ts.x + 30;
     };
+    if (g_look.pills) {
     pill("Версия " + u.current, RGBA(200, 205, 214));
     pill(kChannelName[u.channel], ChannelColor(u.channel));
     pill(g_wine ? "Proton / Wine" : "Windows", RGBA(140, 146, 158));
+    }
 
     // ---- what may be pressed
     St st = g_state.load();
@@ -473,9 +487,11 @@ void DrawUi() {
     bool wait = u.state == upd::State::Checking && g_time - g_checkFrom < 6.f;     // a required update must be known before the start
 
     BlurCapture(dl);
-    // ---- left: news
-    const ImVec2 ca(lx, 222), cb(lx + disp.x - 3 * M - colW, disp.y - M);
-    GlassPanel(dl, ca, cb, 18, 0.50f);
+    // ---- the card: news or the settings of the look
+    const ImVec2 ca(nx, 222), cb(nx + disp.x - 3 * M - colW, disp.y - M);
+    if (g_look.news || g_lookOpen || u.found) GlassPanel(dl, ca, cb, 18, 0.50f);
+    if (g_lookOpen) LookPanel(ca, cb);
+    else if (g_look.news || u.found) {
     const float tw = cb.x - ca.x - 44;
     std::string title = u.back ? "СТАБИЛЬНАЯ ВЕРСИЯ " + u.version : u.found ? (u.required ? "ОБЯЗАТЕЛЬНОЕ ОБНОВЛЕНИЕ " : "ДОСТУПНО ОБНОВЛЕНИЕ ") + u.version : "ЧТО НОВОГО В " + u.current;
     std::string text = u.back ? "Сейчас установлена версия из бета-канала. Можно вернуться на стабильную: настройки, конфиги и темы сохранятся." : u.found ? u.notes : g_notes;
@@ -500,14 +516,15 @@ void DrawUi() {
     };
     file("Granny Legacy.exe", g_exeOk);
     file("ZenClient.dll", g_dllOk);
+    }
 
-    // ---- right, at the bottom: the list and the start button
+    // ---- at the bottom: the list and the start button
     const float playH = 76, playY = disp.y - M - playH, listH = 50, listY = playY - 12 - listH;
-    OptionsList(ImVec2(rx, listY), ImVec2(colW, listH), u, busy || updating);
+    ChannelList(ImVec2(rx, listY), ImVec2(colW, listH), u, busy || updating);
     if (u.required) {
         // takes the place of the start button until the update is installed
         if (BigButton("upd", ("Обновить до " + u.version).c_str(), u.channel == upd::Beta ? "Обновления бета-канала обязательны" : "Без него игра не запустится", ImVec2(rx, playY), ImVec2(colW, playH), true, !busy && !updating)) upd::Install();
-    } else if (BigButton("zen", "Играть", !g_exeOk ? "Нет Granny Legacy.exe" : !g_dllOk ? "Нет ZenClient.dll" : wait ? "Проверяю обновления…" : "Правый Shift — меню в игре", ImVec2(rx, playY), ImVec2(colW, playH), false, !busy && !updating && !wait && g_exeOk && g_dllOk)) StartGame();
+    } else if (BigButton("zen", g_look.play.empty() ? "Играть" : g_look.play.c_str(), !g_exeOk ? "Нет Granny Legacy.exe" : !g_dllOk ? "Нет ZenClient.dll" : wait ? "Проверяю обновления…" : "Правый Shift — меню в игре", ImVec2(rx, playY), ImVec2(colW, playH), false, !busy && !updating && !wait && g_exeOk && g_dllOk)) StartGame();
 
     // ---- status above the list
     bool updFailed = u.found && u.state == upd::State::Failed && !busy;
@@ -561,18 +578,23 @@ void BuildFonts() {
     io.FontDefault = F_Body;
 }
 
-// Dev-only automation (only when ZenClient\dev\ exists): dev\launcher.txt = "shot <sec>" / "zen <sec>" / "update <sec>" / "list <sec>" / "beta <sec>" / "stable <sec>".
+// Dev-only automation (only when ZenClient\dev\ exists): dev\launcher.txt = "shot <sec>" / "zen <sec>" / "update <sec>" / "list <sec>" / "beta <sec>" / "stable <sec>" /
+// "click <x> <y> <sec>" / "type <sec> <text>".
 float g_devShotAt = -1.f, g_devLaunchAt = -1.f, g_devUpdateAt = -1.f, g_devListAt = -1.f, g_devChannelAt[2] = {-1.f, -1.f}; bool g_devLoaded = false;
+struct DevInput { float at; ImVec2 p; std::string text; int step; };
+std::vector<DevInput> g_devInput;
 void SaveShot();
 void DevTick() {
     if (!g_devLoaded) {
         g_devLoaded = true;
         FILE* f = _wfopen((g_dir + L"ZenClient\\dev\\launcher.txt").c_str(), L"r");
         if (f) {
-            char line[64]; float t;
+            char line[160]; float t, x, y; int n;
             while (fgets(line, sizeof line, f)) {
                 if (sscanf(line, "shot %f", &t) == 1) g_devShotAt = t;
                 if (sscanf(line, "update %f", &t) == 1) g_devUpdateAt = t;
+                if (sscanf(line, "click %f %f %f", &x, &y, &t) == 3) g_devInput.push_back({t, ImVec2(x, y), "", 0});
+                if (sscanf(line, "type %f %n", &t, &n) == 1) { std::string s = line + n; while (!s.empty() && (unsigned char)s.back() < 32) s.pop_back(); g_devInput.push_back({t, ImVec2(), s, 0}); }
                 if (sscanf(line, "zen %f", &t) == 1) g_devLaunchAt = t;
                 if (sscanf(line, "list %f", &t) == 1) g_devListAt = t;
                 if (sscanf(line, "stable %f", &t) == 1) g_devChannelAt[0] = t;
@@ -582,6 +604,15 @@ void DevTick() {
         }
     }
     if (g_devUpdateAt > 0 && g_time >= g_devUpdateAt) { g_devUpdateAt = -1; upd::Install(); }
+    for (auto& d : g_devInput) {
+        if (g_time < d.at || d.step > 3) continue;
+        ImGuiIO& io = ImGui::GetIO();
+        if (!d.text.empty()) { io.AddInputCharactersUTF8(d.text.c_str()); d.step = 4; continue; }
+        if (d.step == 0) io.AddMousePosEvent(d.p.x, d.p.y);
+        if (d.step == 1) io.AddMouseButtonEvent(0, true);
+        if (d.step == 3) io.AddMouseButtonEvent(0, false);
+        ++d.step;
+    }
     if (g_devListAt > 0 && g_time >= g_devListAt) { g_devListAt = -1; g_openList = true; }
     for (int i = 0; i < 2; ++i) if (g_devChannelAt[i] > 0 && g_time >= g_devChannelAt[i]) { g_devChannelAt[i] = -1; PickChannel(i); }
     if (g_devLaunchAt > 0 && g_time >= g_devLaunchAt) { g_devLaunchAt = -1; StartGame(); }
@@ -656,6 +687,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g_wine = IsWine();
     LoadAccent();
     LoadNotes();
+    LoadLook();
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);       // pictures and the file dialog
 
     WNDCLASSEXW wc{sizeof wc};
     wc.style = CS_CLASSDC;
@@ -726,11 +759,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         if (g_devShotAt > 0 && g_time >= g_devShotAt) { g_devShotAt = -1; SaveShot(); }
         g_sc->Present(1, 0);
     }
+    if (g_lookDirty > 0) SaveLook();
     ShowWindow(g_hwnd, SW_HIDE);
     while (upd::Swapping()) Sleep(20);      // closed in the middle of the replacement: let it finish
     int code = 0;
     if (g_proc) { DWORD c = 0; GetExitCodeProcess(g_proc, &c); code = (int)c; }
     BlurShutdown();
+    Free(g_pic);
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
