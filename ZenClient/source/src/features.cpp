@@ -17,6 +17,7 @@
 #include <map>
 #include <unordered_map>
 #include "nights.hpp"
+#include "homes.hpp"
 
 using U::V3;
 
@@ -1107,6 +1108,7 @@ void Watch(int frame) {
 #include "features_world.inl"
 #include "features_house.inl"
 #include "features_nights.inl"
+#include "features_homes.inl"
 #include "features_guide.inl"
 #include "features_nav.inl"
 
@@ -1730,6 +1732,7 @@ bool FeaturesInit() {
     Hook(il2::Fn(k_PlayerStatus, "NormalDeath", 0), reinterpret_cast<void*>(&pvp::hk_NormalDeath), &pvp::o_NormalDeath);
     pvp::Init();
     nt::Init();
+    hm::Init();
     items::Init();
     ti::Init();
     LOG("features init done (drivers ok=%d)", any ? 1 : 0);

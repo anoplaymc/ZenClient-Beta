@@ -3,6 +3,7 @@
 
 enum GameModeId { GM_Duel, GM_OneShot, GM_Fog, GM_Duo, GM_Waves, GM_Time, GM_Survive,
                   GM_Curse, GM_Thief, GM_Dawn,       // the long ones (nights.hpp), in the order of nights::Kind
+                  GM_House,                          // the ordinary game in a house of its own (homes.hpp)
                   GM_Count };
 inline constexpr bool LongMode(int m) { return m >= GM_Curse && m <= GM_Dawn; }
 
@@ -36,6 +37,8 @@ inline constexpr GameModeDef kGameModes[GM_Count] = {
      true, false, false, false},
     {"До рассвета", "Генератор освещает дом, пока в нём есть топливо. Ищите канистры и носите их к генератору до шести утра: в темноте враги точно знают, где вы. С каждой ночью топлива нужно больше. Забег сохраняется.",
      true, false, false, false},
+    {"Свой дом", "Обычная игра Гренни в другом доме: та же дверь с замками, машина, люк к паучихе и предметы, разложенные заново. Дом, сложность и остальное выбираются во вкладке «Дома».",
+     false, false, false, false},
 };
 inline constexpr int kGrannyWave = 4, kWaveLives = 3;
 inline constexpr float kTimeAttack = 180.f;

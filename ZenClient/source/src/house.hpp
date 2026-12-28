@@ -31,7 +31,8 @@ struct Plan {
     int w = 0, h = 0, f = 1, look = LK_Home;
     std::vector<Cell> c;
     int start = -1, exit = -1;      // cells
-    void Size(int W, int H, int F) { w = W; h = H; f = F; c.assign(W * H * F, Cell()); start = exit = -1; }
+    int gate = -1, pit = -1;        // made by homes::Fit, not part of a map file. gate: this cell and the next one to +z have a wide opening to +x; pit: a hole in the floor
+    void Size(int W, int H, int F) { w = W; h = H; f = F; c.assign(W * H * F, Cell()); start = exit = gate = pit = -1; }
     int At(int x, int z, int fl = 0) const { return x < 0 || z < 0 || fl < 0 || x >= w || z >= h || fl >= f ? -1 : (fl * h + z) * w + x; }
     int X(int i) const { return i % w; }
     int Z(int i) const { return i / w % h; }
@@ -58,6 +59,7 @@ bool StairWhole(const Plan& p, int i);            // a cell of the lower floor: 
 void DropStair(Plan& p, int i);
 bool StairEnd(const Plan& p, int i);              // where the steps begin or end: has to stay free
 void SetRoom(Plan& p, int i, int room);           // -1: takes the cell away; walls to the other rooms
+int Corner(const Plan& p, int i);                 // where the furniture of a cell stands: bit 0 +x, bit 1 +z
 
 // ---- ready maps and the generator
 enum MapId { MP_Granny, MP_Any, MP_Random, MP_Manor, MP_Ward, MP_Cellar, MP_Maze, MP_Own, MP_Count = MP_Own + 5 };   // Granny: the level itself
@@ -79,13 +81,16 @@ struct Build {
     std::vector<P3> lights, hides;                // hides: the middles of the wardrobes
 };
 inline constexpr float kHideR = 1.25f;
+inline constexpr float kPitX = 0.70f, kPitZ = 0.80f, kPitDeep = 5.f;                      // half of the hole; the shaft under it
+inline constexpr float kGateLo = 2.f, kGateHi = 8.f, kGateTall = 4.85f;                   // of the two cells of the gate, 12 long
 Build Boxes(const Plan& p);
 std::vector<Part> Meshes(const Build& b);         // one per room and material
 void SlopeRot(int dir, float q[4]);               // the rotation of the steps
 P3 Turn(const float q[4], P3 v);
 
 // ---- things that lie in a house
-enum Shape { SH_Soul, SH_Coins, SH_Candle, SH_Cup, SH_Vase, SH_Picture, SH_Figure, SH_Gem, SH_Chest, SH_Can, SH_Gate, SH_Engine, SH_Count };
+enum Shape { SH_Soul, SH_Coins, SH_Candle, SH_Cup, SH_Vase, SH_Picture, SH_Figure, SH_Gem, SH_Chest, SH_Can, SH_Gate, SH_Engine,
+             SH_DoorLeaf, SH_DoorMotor, SH_PanelBox, SH_FuseBox, SH_Ladder, SH_Tunnel, SH_Count };      // the last ones: parts of the exits (features_homes.inl)
 Mesh ShapeMesh(int shape);
 
 // Random numbers that are the same everywhere.

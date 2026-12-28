@@ -187,6 +187,12 @@ struct Config {
     bool pvpHeal = true;           // a won round restores the health
     bool pvpFx = true;             // red edges and the hit mark
     int pvpMap = 0;                // house::MapId of the short modes, 0: the house of the game
+    // ---- the ordinary game in another house (homes.hpp)
+    int hmMap = 1, hmSize = 1, hmLook = 0, hmSeed = 1; bool hmFresh = false;      // hmMap: house::MapId without 0; hmLook: house::Look + 1, 0: as the map has it; hmFresh: another house every time
+    int hmDiff = 1, hmGrandpa = 0, hmDays = 0; bool hmGranny = true;              // hmGrandpa: 0 no, 1 cane, 2 shotgun; hmDays: 0 as in the game, 1..4, 5 without an end
+    bool hmDoor = true, hmCar = true, hmLair = true;                              // the exits
+    int hmDeep = 0, hmSpread = 1, hmExtra = 2; bool hmBow = false, hmSpray = false;
+    int hmMarks = 1, hmTags = 1; bool hmCount = true;                             // the exits on the plan and in the house: 0 no, 1 when found (near), 2 always
     // ---- the long modes (nights.hpp) and the houses of their own
     int ntMode = 0;                // nights::Kind chosen in the first tab
     bool homeArt = true, homeQuick = true, homeTabs = true, homeInfo = true; int homeFirst = 0, homeHide = 0;      // the first tab; homeHide: bits of kHome

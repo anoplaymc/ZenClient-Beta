@@ -31,6 +31,12 @@ void NtBack(ImDrawList* dl, ImVec2 a, ImVec2 b, float alpha, float r) {
 }
 void Mid(ImDrawList* dl, ImFont* f, float cx, float y, ImU32 c, const std::string& t) { Text(dl, f, ImVec2(cx - TextSize(f, t.c_str()).x * 0.5f, y), c, t.c_str()); }
 
+// the ordinary game in another house: ui_homes.inl
+struct HomeView { bool on = false, building = false, lair = false, hidden = false; std::vector<homes::Mark> marks; P3 foe[2]; bool foeOn[2] = {}; int found = 0, total = 0; std::string hint; float hold = 0; } g_hm;
+const Icon kMarkIcons[homes::MK_Count] = {IC_EXIT, IC_POWER, IC_BOLT, IC_CART, IC_GHOST};
+bool MarkFound(const homes::Mark& m) { return m.cell >= 0 && m.cell < (int)g_nt.seen.size() && g_nt.seen[m.cell]; }
+void HomesRead(); void DrawHomes(ImDrawList* dl, ImVec2 disp, bool show);
+
 // ================================================================== the card of the night
 void NightCard(ImDrawList* dl, ImVec2 disp) {
     const Config& c = g_cfg; const auto& v = g_nt.v; const float k = c.ntHudScale;
@@ -124,6 +130,11 @@ void NightMap(ImDrawList* dl, ImVec2 disp) {
         if (v.run.kind == nights::K_Dawn) dot(v.engine, RGBA(255, 214, 110), 4.5f, true);
         if (c.ntMiniFoes) for (int i = 0; i < 2; ++i) if (v.foeOn[i]) dot(v.foe[i], RGBA(255, 78, 92), 5.f, true);
     }
+    if (g_hm.on) {
+        for (auto& m : g_hm.marks) if (c.hmMarks == 2 || (c.hmMarks == 1 && MarkFound(m))) dot(m.p, m.kind == homes::MK_Hatch ? RGBA(190, 130, 255) : m.kind == homes::MK_Car ? RGBA(255, 200, 100) : RGBA(110, 235, 150), m.kind == homes::MK_Panel || m.kind == homes::MK_Fuse ? 3.2f : 4.8f, true);
+        if (c.ntMiniFoes) for (int i = 0; i < 2; ++i) if (g_hm.foeOn[i]) dot(g_hm.foe[i], RGBA(255, 78, 92), 5.f, true);
+        if (c.hmCount && g_hm.total) { const std::string n = "Вещи " + std::to_string(g_hm.found) + " / " + std::to_string(g_hm.total); Text(dl, F_Small, ImVec2(b.x - 10 * S - TextSize(F_Small, n.c_str()).x, b.y - 22 * S), C_TEXT, n.c_str()); }
+    }
     dl->PopClipRect();
     const float t = c.ntMiniTurn ? 0.f : v.yaw, l = 8 * S; const ImVec2 d(std::sin(t), -std::cos(t));
     dl->AddTriangleFilled(ImVec2(o.x + d.x * l, o.y + d.y * l), ImVec2(o.x - d.x * l * 0.7f - d.y * l * 0.65f, o.y - d.y * l * 0.7f + d.x * l * 0.65f), ImVec2(o.x - d.x * l * 0.7f + d.y * l * 0.65f, o.y - d.y * l * 0.7f - d.x * l * 0.65f), A(IM_COL32_WHITE));
@@ -195,7 +206,7 @@ void NightRest(ImDrawList* dl, ImVec2 disp, float k) {
 }
 
 void DrawNights(ImDrawList* dl, ImVec2 disp) {
-    NightsRead();
+    NightsRead(); HomesRead();
     const Config& c = g_cfg; const auto& v = g_nt.v; bool pause, arena;
     { std::lock_guard<std::mutex> lk(g_snap.mtx); pause = g_snap.inPause; arena = g_snap.pvp.on && !LongMode(g_snap.pvp.mode); }
     static float vis = 0, rest = 0, build = 0, note = 0;
@@ -203,6 +214,7 @@ void DrawNights(ImDrawList* dl, ImVec2 disp) {
     vis = Approach(vis, v.on && v.fight && show ? 1.f : 0.f, 10.f); rest = Approach(rest, v.on && !v.fight && !v.building && show && !g_open ? 1.f : 0.f, 9.f); build = Approach(build, v.on && v.building && show ? 1.f : 0.f, 12.f);
     const float sa = g_alpha;
     if (arena && g_nt.away && show && c.ntMini) { g_alpha = 1; NightMap(dl, disp); }
+    DrawHomes(dl, disp, show);
     if (vis > 0.01f) {
         g_alpha = EaseOut(vis);
         if (c.ntMarks && !g_open) NightMarks(dl);
@@ -271,6 +283,7 @@ void NightPerks() {
         ImGui::Dummy(ImVec2(w, h + RowGap()));
     }
 }
+void HouseLook();
 void NightLook() {
     Config& c = g_cfg; static const std::initializer_list<const char*> corner = {"Слева сверху", "Справа сверху", "Слева снизу", "Справа снизу"};
     SectionLabel("КАРТОЧКА НОЧИ");
@@ -278,6 +291,10 @@ void NightLook() {
     if (c.ntHud) { SegRow("nhp", "Место", &c.ntHudPos, corner); PctRow("nhs", "Размер", &c.ntHudScale, 0.7f, 1.6f); PctRow("nha", "Плотность фона", &c.ntHudAlpha); }
     ToggleRow("ntn", "Крупные сообщения", "«Выход открыт», «Гренни в доме» и другие посреди экрана", &c.ntNote);
     ToggleRow("ntk", "Метки в доме", "Вещи рядом, выход и генератор. Сквозь стены вещи видны только с усилением «Чутьё»", &c.ntMarks);
+    HouseLook();
+}
+void HouseLook() {                      // the plan and the light: the same in every house of our own
+    Config& c = g_cfg; static const std::initializer_list<const char*> corner = {"Слева сверху", "Справа сверху", "Слева снизу", "Справа снизу"};
     SectionLabel("ПЛАН ДОМА");
     ToggleRow("nm", "Показывать", "Работает на своих картах и рисует комнаты, где вы уже были", &c.ntMini);
     if (c.ntMini) { SegRow("nmp", "Место", &c.ntMiniPos, corner); SliderRow("nms", "Размер", &c.ntMiniSize, 120.f, 400.f, "%.0f"); PctRow("nma", "Плотность фона", &c.ntMiniAlpha); ToggleRow("nmt", "Поворачивать вместе с вами", nullptr, &c.ntMiniTurn); ToggleRow("nmf", "Показывать врагов", "Красные точки Гренни и Деда", &c.ntMiniFoes); }

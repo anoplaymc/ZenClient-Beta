@@ -87,7 +87,7 @@ void HomeModes() {
 
     const int kind = std::clamp(c.ntMode, 0, nights::K_Count - 1), m = GM_Curse + kind;
     float textH = 0.f;                    // the tallest one: the buttons stay in place
-    for (int i = GM_Curse; i < GM_Count; ++i) textH = std::max(textH, WrappedHeight(F_Small, kGameModes[i].desc, w - 8 * S));
+    for (int i = GM_Curse; i <= GM_Dawn; ++i) textH = std::max(textH, WrappedHeight(F_Small, kGameModes[i].desc, w - 8 * S));
     ImVec2 p = ImGui::GetCursorScreenPos();
     TextWrapped(dl, F_Small, ImVec2(p.x + 4 * S, p.y), C_DIM, kGameModes[m].desc, w - 8 * S);
     ImGui::Dummy(ImVec2(w, textH + 4 * S));
@@ -172,7 +172,7 @@ void HomeQuick() {
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h));
         ImGui::Dummy(ImVec2(w, RowGap()));
     }
-    Note("Новое в 3.1.4: долгие режимы переехали на главную, а души в «Проклятом доме» появляются без остановки и в случайных местах. Дуэли и другие режимы с Дедом остались во вкладке «Режимы».");
+    Note("Новое в 3.1.5: вкладка «Дома». Обычная Гренни в другом доме: та же дверь с замками, машина, паучиха и разложенные заново вещи.");
 }
 
 void HomeLook() {

@@ -127,7 +127,8 @@ Il2CppObject* ThingMaterial(int shape) {
     case house::SH_Gem: return Material({"EyeGOLD", "Red_0", "GoldCoin", "iron2"});
     case house::SH_Vase: case house::SH_Figure: return Material({"TexturesCom_BronzeCopper0097_1_S", "GoldCoin", "iron2"});
     case house::SH_Can: return Material({"TexturesCom_RustPaint0305_1_seamless_S", "Red_0", "iron2"});
-    case house::SH_Gate: case house::SH_Engine: return Material({"iron2", "MetalBase0046_3_M", "MetalPainted0064_2_S"});
+    case house::SH_Tunnel: return Material({"TexturesCom_ConcreteMossy0090_7_seamless_S", "TCom_ConcreteBare0113_5_S", "Brick_Bigger_0"});
+    case house::SH_DoorMotor: case house::SH_PanelBox: case house::SH_FuseBox: case house::SH_Gate: case house::SH_Engine: return Material({"iron2", "MetalBase0046_3_M", "MetalPainted0064_2_S"});
     }
     return Material({"OldWood", "WoodFine0072_3_S", "TexturesCom_WoodFine0077_6_seamless_S2"});
 }
@@ -230,7 +231,7 @@ bool Bake(Set& s) {
 bool Good(Set& s) {
     int all = 0, good = 0; bool ends = true;
     for (int i = 0; i < (int)s.plan.c.size(); ++i) {
-        if (!s.plan.Walk(i) || s.plan.c[i].stair >= 0) continue;
+        if (!s.plan.Walk(i) || s.plan.c[i].stair >= 0 || i == s.plan.pit) continue;
         const P3 p = Sum(s.at, s.plan.Spot(i)); V3 h; ++all;
         const bool ok = U::FloorAt(To3(p), 1.5f, h) && std::fabs(h.y - p.y) < 0.8f;
         good += ok; if (i == s.plan.start || i == s.plan.exit) ends &= ok;

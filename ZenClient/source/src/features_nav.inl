@@ -193,7 +193,7 @@ void ReadFacts() {
         // ---- what has just been done
         ti::bestExit = nav::BestExit(f);
         if (tellReady && facts.live) for (int i = 0; i < nav::kStepCount; ++i) if (f.known[i] && f.done[i] && !facts.done[i] && nav::kSteps[i].exit != nav::EX_Stash) ti::watch.Passed(i);
-        if (tellReady && facts.live && tips && g_cfg.escTell && !pvp::On())
+        if (tellReady && facts.live && tips && g_cfg.escTell && !pvp::Arcade())
             for (int i = 0; i < nav::kStepCount; ++i) if (f.known[i] && f.done[i] && !facts.done[i] && nav::kSteps[i].exit != nav::EX_Stash) {
                 int d, a; nav::Count(f, nav::kSteps[i].exit, d, a);
                 Say(std::string(nav::kExitNames[nav::kSteps[i].exit]) + ": " + std::to_string(d) + " из " + std::to_string(a), TK_Success);
@@ -295,7 +295,7 @@ void Tick() {
         if (hides.empty() && hideT > 0) { Say("Укрытий на этом уровне не нашлось", TK_Warning); hiding = false; }
         else if (best < 1.3f) { Say("Вы у укрытия", TK_Success); hiding = false; }
     }
-    if (!hiding && c.escHelp && tip.has && !pvp::On()) gd::other = {true, false, tip.p, nav::AdviceText(tip), nav::GF_Escape};
+    if (!hiding && c.escHelp && tip.has && !pvp::Arcade()) gd::other = {true, false, tip.p, nav::AdviceText(tip), nav::GF_Escape};
 
     // ---- the way: the distances are counted from the goal, so the way itself follows the player at once
     std::vector<P3> to;

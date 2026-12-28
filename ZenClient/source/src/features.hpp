@@ -25,7 +25,7 @@ enum GuideAct { GA_Next, GA_Prev, GA_Jump, GA_Find, GA_FindOff, GA_MomentSave, G
 void ActionGuide(int act, int i = -1, const std::string& name = "");      // Find: index in kGameItems, or -1 and the name of the thing
 void ActionRoute(const guide::Route& r, bool keep);         // keep: the same route after an edit
 void ActionKit(const guide::Kit& k);
-inline constexpr int kTabNaviId = 21, kTabEscapeId = 22, kTabGhostId = 23, kTabHudId = 24;
+inline constexpr int kTabNaviId = 21, kTabEscapeId = 22, kTabGhostId = 23, kTabHudId = 24, kTabHomesId = 25;
 enum NavAct { NA_Hide, NA_Rebuild, NA_GhostKeep, NA_GhostPlay, NA_GhostStop, NA_GhostStart, NA_GhostNear, NA_GhostDelete, NA_GhostRename, NA_GhostList, NA_GhostRec };
 void ActionNav(int act, const std::string& file = "", const std::string& name = "");      // Hide: the way to a hiding place, on and off; GhostPlay: a file, "" the last run
 enum TimerAct { TA_Delete, TA_Clear };

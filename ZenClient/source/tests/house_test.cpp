@@ -1,6 +1,7 @@
 // Houses without the game: every map can be walked through, by the plan and between the real boxes.
-//   g++ -O1 -std=c++20 -DNOMINMAX -DUNICODE -Isrc -static tests/house_test.cpp src/house.cpp src/world.cpp src/state.cpp src/log.cpp -luser32 -lole32 -lshell32 -lcomdlg32 -o house_test.exe
-#include "house.hpp"
+//   g++ -O1 -std=c++20 -DNOMINMAX -DUNICODE -Isrc -static tests/house_test.cpp src/house.cpp src/homes.cpp src/nav.cpp src/guide.cpp src/world.cpp src/state.cpp src/log.cpp -luser32 -lole32 -lshell32 -lcomdlg32 -o house_test.exe
+#include "homes.hpp"
+#include "items.hpp"
 #include "state.hpp"
 #include <windows.h>
 #include <algorithm>
@@ -107,6 +108,63 @@ static void Hands() {
     }
     printf("edited by hand: %d of 300 can be played, %d flights added\n", good, stairs);
 }
+// The ordinary game in this house: the parts of the exits hang on their walls and stand in nothing, every thing can be reached.
+static bool Hits(const Build& b, P3 lo, P3 hi, P3 d) {
+    lo = {lo.x + d.x, lo.y + d.y, lo.z + d.z}; hi = {hi.x + d.x, hi.y + d.y, hi.z + d.z};
+    for (auto& x : b.boxes) if (x.slope < 0 && lo.x < x.c.x + x.half.x - 0.02f && hi.x > x.c.x - x.half.x + 0.02f && lo.y < x.c.y + x.half.y - 0.02f && hi.y > x.c.y - x.half.y + 0.02f && lo.z < x.c.z + x.half.z - 0.02f && hi.z > x.c.z - x.half.z + 0.02f) return true;
+    return false;
+}
+static bool Behind(const Build& b, P3 p, P3 d) { return Hits(b, {p.x - 0.05f, p.y - 0.05f, p.z - 0.05f}, {p.x + 0.05f, p.y + 0.05f, p.z + 0.05f}, d); }      // there is something solid
+static int g_spots = 0, g_homes = 0;
+static bool Homes(const Plan& p, uint32_t seed) {
+    static const homes::Want wants[] = {{true, true, true, true}, {true, false, false, false}, {false, true, false, false}, {false, false, true, false}, {true, true, true, false}};
+    const homes::Want w = wants[seed % 5]; homes::Home h, again; std::string why;
+    if (!homes::Fit(p, w, seed, h, why)) { CHECK(!why.empty()); return false; }
+    CHECK(homes::Fit(p, w, seed, again, why) && again.plan.exit == h.plan.exit && again.hatch.cell == h.hatch.cell); ++g_homes;
+    const Plan& n = h.plan; const Build b = Boxes(n); const auto d = n.Steps(n.start);
+    CHECK((h.door.cell >= 0) == w.door && (h.fuse.cell >= 0) == w.door && (h.panel.cell >= 0) == (w.door && w.panel) && (h.garage.cell >= 0) == w.car && (h.hatch.cell >= 0) == w.hatch);
+    for (int c : {h.door.cell, h.panel.cell, h.fuse.cell, h.garage.cell, h.hatch.cell}) if (c >= 0) CHECK(d[c] > 0 && n.F(c) == 0 && n.c[c].stair < 0 && n.c[c].prop == PR_None);
+    CHECK(d[n.exit] > 0); int lost = 0; const auto was = p.Steps(p.start); for (int i = 0; i < (int)p.c.size(); ++i) lost += was[i] >= 0 && d[n.At(p.X(i), p.Z(i), p.F(i))] < 0; CHECK(!lost);
+    if (w.door) {
+        CHECK(!Hits(b, {-3.1f, 13.32f, 11.5f}, {1.7f, 19.6f, 14.0f}, h.door.d)); for (float x : {-2.1f, -0.5f, 1.1f}) for (float y : {13.5f, 16.f, 19.f}) CHECK(Behind(b, {x, y, 14.15f}, h.door.d));
+        CHECK(!Hits(b, {-0.8f, 8.7f, -8.4f}, {-0.2f, 11.9f, -6.5f}, h.fuse.d)); CHECK(Behind(b, {-0.5f, 11.5f, -8.55f}, h.fuse.d));
+        if (w.panel) { CHECK(h.panel.cell != h.door.cell && !Hits(b, {25.f, 12.8f, -4.5f}, {26.f, 16.2f, -2.32f}, h.panel.d) && Behind(b, {25.5f, 15.7f, -2.2f}, h.panel.d)); }
+    }
+    if (w.car) {
+        CHECK(!Hits(b, {-6.3f, 1.62f, -4.7f}, {11.1f, 6.4f, 6.7f}, h.garage.d));            // the whole garage is free
+        CHECK(!Hits(b, {11.1f, 1.62f, -2.9f}, {48.f, 6.2f, 2.9f}, h.garage.d));             // and the way out of it
+        for (float z : {-4.f, 4.f}) CHECK(Behind(b, {11.35f, 4.f, z}, h.garage.d)); CHECK(Behind(b, {11.35f, 6.9f, 0}, h.garage.d));
+        CHECK(!n.Room(n.Next(n.gate, 0)) && !n.Room(n.Next(n.gate + n.w, 0)));
+    }
+    if (w.hatch) {
+        CHECK(!Hits(b, {-17.29f, 9.f, -7.99f}, {-15.91f, 18.f, -6.41f}, h.hatch.d) && n.pit == h.hatch.cell && h.hatch.cell != n.start);
+        for (float x : {-17.4f, -15.8f}) CHECK(Behind(b, {x, 13.2f, -7.2f}, h.hatch.d)); for (float z : {-8.1f, -6.3f}) CHECK(Behind(b, {-16.6f, 13.2f, z}, h.hatch.d));
+        if (w.car) CHECK(!(n.X(n.pit) >= n.X(h.garage.cell) && std::abs(n.Z(n.pit) - n.Z(h.garage.cell)) < 2));
+    }
+    Body(n, b, 0.98f, 3.85f, true); Body(n, b, 0.45f, 4.35f, false);
+    const auto s = homes::Spots(h); CHECK(s.size() >= 24);
+    for (auto& q : s) {
+        ++g_spots; CHECK(n.CellAt(q.p) == q.cell && d[q.cell] > 0 && q.cell != n.pit && q.dist > 0 && q.dist <= 1);
+        CHECK(Behind(b, {q.p.x, q.p.y - 0.1f, q.p.z}, {0, 0, 0})); const float e = std::min(q.room, 0.5f) * 0.7f;
+        CHECK(!Hits(b, {q.p.x - e, q.p.y + 0.02f, q.p.z - e}, {q.p.x + e, q.p.y + 0.7f, q.p.z + e}, {0, 0, 0}));       // it lies on something and in nothing
+    }
+    for (int spread = 0; spread < homes::SP_Count; ++spread) {
+        std::vector<float> size; for (int i = 0; i < 22; ++i) size.push_back(i % 5 == 0 ? 1.f : 0.3f);
+        const auto c = homes::Choose(s, size, spread, seed); std::set<int> one; int cells = 0; std::set<int> where;
+        for (size_t i = 0; i < c.size(); ++i) { CHECK(c[i] >= 0 && c[i] < (int)s.size()); if (c[i] >= 0) { one.insert(c[i]); where.insert(s[c[i]].cell); } }
+        cells = (int)where.size(); CHECK(one.size() == c.size()); CHECK(cells >= std::min<int>(22, 5));
+    }
+    return true;
+}
+static void Items() {
+    auto has = [](const std::vector<int>& v, const char* k) { for (int i : v) if (!strcmp(homes::kItems[i].key, k)) return true; return false; };
+    for (int i = 0; i < homes::kItemCount; ++i) { bool known = false; for (auto& g : kGameItems) known |= !strcmp(g.key, homes::kItems[i].key); CHECK(known); for (int k = 0; k < i; ++k) CHECK(strcmp(homes::kItems[i].key, homes::kItems[k].key) && strncmp(homes::kItems[i].object, homes::kItems[k].object, strlen(homes::kItems[k].object))); }
+    const auto all = homes::Needs(true, true, true, true, 1, 8, 5); CHECK((int)all.size() == homes::kNeededCount); for (int i : all) CHECK(i >= 0 && i < homes::kNeededCount);
+    const auto door = homes::Needs(true, false, false, false, 1, 0, 5); CHECK(door.size() == 5 && has(door, "Code") && !has(door, "Battery") && has(door, "MasterKey") && !homes::DoorPanel(1, 0, 5));
+    CHECK(homes::Needs(true, false, false, false, 0, 8, 0).size() == 4 && has(homes::Needs(true, false, false, false, 0, 8, 3), "Screwdriver") && homes::DoorPanel(0, 8, 3) && !homes::DoorPanel(0, 8, 2));
+    const auto car = homes::Needs(false, true, false, false, 0, 0, 1); CHECK(car.size() == 7 && has(car, "PDKey") && has(car, "Gas") && !has(car, "Hammer"));
+    const auto lair = homes::Needs(false, false, true, true, 0, 0, 1); CHECK(lair.size() == 5 && has(lair, "SpiderKey") && has(lair, "ChainCutter")); CHECK(homes::Needs(false, false, false, true, 0, 0, 0).size() == 1);
+}
 int main(int argc, char** argv) {
     SetConsoleOutputCP(65001);
     if (argc > 1) g_baseDir = argv[1];
@@ -133,6 +191,10 @@ int main(int argc, char** argv) {
     { Plan p; std::string why; CHECK(!Make(MP_Own, 1, 1, p, why) && !why.empty()); CreateDirectoryA((g_baseDir + "configs").c_str(), nullptr); CreateDirectoryA(world::Dir().c_str(), nullptr); CHECK(WriteFileUtf8(OwnPath(0), good)); CHECK(Make(MP_Own, 1, 1, p, why) && p.f == 2); }
     { Plan p; std::string why; p.Size(6, 5, 1); for (auto& c : p.c) c.room = 0; CHECK(!Check(p, why)); p.start = 0; p.exit = 0; CHECK(!Check(p, why)); p.exit = 29; CHECK(!Check(p, why)); }
     for (int s = 0; s < SH_Count; ++s) { const Mesh m = ShapeMesh(s); g_what = "shape " + std::to_string(s); CHECK(Volume(m) > 0 && m.v.size() < 3000); }
+    g_what = "items"; Items(); int no = 0;
+    for (int m = MP_Manor; m <= MP_Cellar; ++m) for (uint32_t s = 1; s <= 40; ++s) { g_what = std::string("home ") + kMapNames[m] + "/" + std::to_string(s); Plan p; std::string why; Make(m, 1, 0, p, why); const bool ok = Homes(p, s); CHECK(ok); no += !ok; }
+    for (int size = 0; size < 5; ++size) for (uint32_t s = 1; s <= 60; ++s) { g_what = "home " + std::to_string(size) + "/" + std::to_string(s); no += !Homes(Generate(s, size, -1), s); no += !Homes(Maze(s, size), s + 1); }
+    printf("homes: %d built, %d refused, %d places for things\n", g_homes, no, g_spots); CHECK(no == 0);
     Hands();
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;

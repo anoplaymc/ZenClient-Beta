@@ -41,7 +41,7 @@ void RunButton(int id) {
     switch (b.act) {
     case CA_Tab: g_cfg.tab = std::clamp(b.arg, 0, TabTotal() - 1); UiSetMenuOpen(true); break;
     case CA_Bind: if (int i = BindOfKey(b.text); i >= 0) RunBind(i, 0); else Toast("У этой кнопки не выбрано действие", TK_Warning); break;
-    case CA_Mode: { const int m = std::clamp(b.arg, 0, GM_Count - 1); if (LongMode(m)) g_cfg.ntMode = m - GM_Curse; else g_cfg.pvpMode = m; ConfigMarkDirty(); ActionPvp(true, m); break; }
+    case CA_Mode: { const int m = std::clamp(b.arg, 0, GM_Count - 1); if (LongMode(m)) g_cfg.ntMode = m - GM_Curse; else if (m < GM_Curse) g_cfg.pvpMode = m; ConfigMarkDirty(); ActionPvp(true, m); break; }
     case CA_Config: {
         std::string err;
         if (b.text.empty()) Toast("У этой кнопки не выбран конфиг", TK_Warning, TC_Configs);

@@ -62,7 +62,7 @@ std::vector<int> Plan::Steps(int from) const {
     return d;
 }
 // The corner where furniture stands: the one with the most walls.
-static int Corner(const Plan& p, int i) {
+int Corner(const Plan& p, int i) {
     int best = -1, most = -1;
     for (int k = 0; k < 4; ++k) {
         const int a = p.Border(i, k & 1 ? 0 : 2), b = p.Border(i, k & 2 ? 1 : 3);
@@ -419,8 +419,17 @@ Build Boxes(const Plan& p) {
             return p.Room(h) ? p.c[h].room : p.Room(u) ? p.c[u].room : -1;
         };
         const int room = need(x); int e = x + 1;
-        (void)below; (void)here;
-        while (e < p.w && need(e) == room) ++e;
+        (void)below;
+        if (fl == 0 && here == p.pit && room >= 0) {        // the hatch: the floor around the hole, a shaft under it
+            const P3 m = p.Mid(here); const float x0 = m.x - kPitX, x1 = m.x + kPitX, z0 = m.z - kPitZ, z1 = m.z + kPitZ, lo = -kPitDeep, w = 0.2f;
+            add({x * C, -T, z * C}, {x0, 0, (z + 1) * C}, MT_Floor, MT_Trim, MT_Ceil, room, true); add({x1, -T, z * C}, {e * C, 0, (z + 1) * C}, MT_Floor, MT_Trim, MT_Ceil, room, true);
+            add({x0, -T, z * C}, {x1, 0, z0}, MT_Floor, MT_Trim, MT_Ceil, room, true); add({x0, -T, z1}, {x1, 0, (z + 1) * C}, MT_Floor, MT_Trim, MT_Ceil, room, true);
+            add({x0 - w, lo, z0 - w}, {x0, -T, z1 + w}, MT_Wall, MT_Wall, MT_Wall, room); add({x1, lo, z0 - w}, {x1 + w, -T, z1 + w}, MT_Wall, MT_Wall, MT_Wall, room);
+            add({x0, lo, z0 - w}, {x1, -T, z0}, MT_Wall, MT_Wall, MT_Wall, room); add({x0, lo, z1}, {x1, -T, z1 + w}, MT_Wall, MT_Wall, MT_Wall, room);
+            add({x0 - w, lo - w, z0 - w}, {x1 + w, lo, z1 + w}, MT_Trim, MT_Trim, MT_Trim, room);
+            x = e; continue;
+        }
+        while (e < p.w && need(e) == room && !(fl == 0 && p.pit >= 0 && p.At(e, z, 0) == p.pit)) ++e;
         if (room >= 0) add({x * C, fl * kTall - T, z * C}, {e * C, fl * kTall, (z + 1) * C}, MT_Floor, MT_Trim, MT_Ceil, room, true);
         x = e;
     }
@@ -436,6 +445,12 @@ Build Boxes(const Plan& p) {
         auto piece = [&](float s, float t, float lo, float hi, int mat, float thick) {
             if (dir == 0) add({line - thick, y0 + lo, s}, {line + thick, y0 + hi, t}, mat, mat, mat, room); else add({s, y0 + lo, line - thick}, {t, y0 + hi, line + thick}, mat, mat, mat, room);
         };
+        if (dir == 0 && fl == 0 && p.gate >= 0 && i >= 0 && (i == p.gate || i == p.gate + p.w)) {      // one opening over two cells
+            if (i != p.gate) continue;
+            const float g0 = a + kGateLo, g1 = a + kGateHi;
+            piece(a - half, g0, 0, top, MT_Wall, half); piece(g1, a + 2 * C + half, 0, top, MT_Wall, half); piece(g0, g1, kGateTall, top, MT_Wall, half);
+            continue;
+        }
         if (v == E_Wall) { piece(a - half, e + half, 0, top, MT_Wall, half); continue; }
         const float g = (C - kDoorW) / 2;
         piece(a - half, a + g, 0, top, MT_Wall, half); piece(e - g, e + half, 0, top, MT_Wall, half); piece(a + g, e - g, kDoorH, top, MT_Wall, half);
@@ -574,6 +589,17 @@ Mesh ShapeMesh(int s) {
     case SH_Can: Cube(m, {-0.4f, 0, -0.22f}, {0.4f, 1.f, 0.22f}); Cube(m, {-0.25f, 1.f, -0.06f}, {-0.15f, 1.2f, 0.06f}); Cube(m, {0.05f, 1.f, -0.06f}, {0.15f, 1.2f, 0.06f}); Cube(m, {-0.25f, 1.2f, -0.06f}, {0.15f, 1.3f, 0.06f}); break;
     case SH_Gate: Cube(m, {-1.7f, 0, -0.25f}, {-1.35f, 4.6f, 0.25f}); Cube(m, {1.35f, 0, -0.25f}, {1.7f, 4.6f, 0.25f}); Cube(m, {-1.7f, 4.6f, -0.25f}, {1.7f, 5.f, 0.25f}); break;
     case SH_Engine: Cube(m, {-1.1f, 0, -0.7f}, {1.1f, 0.2f, 0.7f}); Cube(m, {-0.9f, 0.2f, -0.55f}, {0.4f, 1.5f, 0.55f}); Cube(m, {0.5f, 0.2f, -0.4f}, {1.f, 1.1f, 0.4f}); Lathe(m, {{0.12f, 1.5f}, {0.12f, 2.2f}, {0, 2.2f}}, 8, {-0.5f, 0, 0}); break;
+    // ---- the parts of the exits: x along the wall, +z into it
+    case SH_DoorLeaf: Cube(m, {-1.7f, 0, -0.1f}, {1.7f, 5.3f, 0}); for (int i = 0; i < 2; ++i) for (int k = 0; k < 2; ++k) Cube(m, {-1.4f + i * 1.5f, 0.4f + k * 2.4f, -0.16f}, {-0.1f + i * 1.5f, 2.4f + k * 2.4f, -0.1f}); break;
+    case SH_DoorMotor: Cube(m, {-0.5f, 0, -0.27f}, {-0.2f, 1.5f, 0}); Cube(m, {0.2f, 0, -0.27f}, {0.5f, 1.5f, 0}); Cube(m, {-0.2f, 1.2f, -0.27f}, {0.2f, 1.5f, 0}); break;
+    case SH_PanelBox: {                         // open in front, a pipe down to the floor
+        const float x = 0.5f, h = 1.f, d = 0.5f, w = 0.05f;
+        Cube(m, {-x, 0, -d}, {-x + w, h, 0}); Cube(m, {x - w, 0, -d}, {x, h, 0}); Cube(m, {-x + w, 0, -d}, {x - w, w, 0}); Cube(m, {-x + w, h - w, -d}, {x - w, h, 0}); Cube(m, {-x + w, w, -w}, {x - w, h - w, 0});
+        Cube(m, {-0.12f, -2.5f, -0.24f}, {0.12f, 0, 0}); break;
+    }
+    case SH_FuseBox: Cube(m, {-0.35f, -0.45f, 0}, {0.35f, 0.75f, 0.12f}); break;       // on a wall at -z
+    case SH_Ladder: Cube(m, {-0.6f, 0, -0.07f}, {-0.46f, 6.f, 0.07f}); Cube(m, {0.46f, 0, -0.07f}, {0.6f, 6.f, 0.07f}); for (int i = 0; i < 9; ++i) Cube(m, {-0.46f, 0.45f + i * 0.62f, -0.05f}, {0.46f, 0.55f + i * 0.62f, 0.05f}); break;
+    case SH_Tunnel: Cube(m, {0, -0.3f, -3.4f}, {36.f, 0, 3.4f}); Cube(m, {0, 5.4f, -3.4f}, {36.f, 5.7f, 3.4f}); Cube(m, {0, 0, -3.4f}, {36.f, 5.4f, -3.1f}); Cube(m, {0, 0, 3.1f}, {36.f, 5.4f, 3.4f}); break;
     default: Cube(m, {-0.3f, 0, -0.3f}, {0.3f, 0.6f, 0.3f});
     }
     return m;

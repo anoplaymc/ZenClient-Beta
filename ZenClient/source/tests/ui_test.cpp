@@ -266,7 +266,17 @@ static void FakeNight(bool on, int kind = 0, int state = nights::ST_Play, int ma
     if (state != nights::ST_Play) { v.run.state = state; v.last.won = state != nights::ST_Over; v.last.over = state == nights::ST_Over; v.last.souls = 9; v.last.money = 420; v.last.deeds = {0, 3}; v.run.souls = 41; v.run.taken = 2150; v.run.rerolls = 1; v.run.picks = 1; for (int i = 0; i < 6; ++i) v.run.offer[i] = state == nights::ST_Shop || i < 3 ? (i * 2 + 1) % nights::B_Count : -1; }
     v.saved[kind] = v.run;
 }
-static void Fresh() { g_cfg = Config(); g_cuiRules.clear(); g_cuiPages.clear(); g_cuiButtons.clear(); g_toasts.clear(); FakeNight(false); g_ntPage = 0; }
+// The ordinary game in a house of its own is being played.
+static void FakeHome(bool on, int map = house::MP_Manor, uint32_t seed = 3) {
+    { std::lock_guard<std::mutex> lk(homes::g_home.m); auto& s = homes::g_home; s.on = on; s.building = s.lair = s.hidden = false; s.marks.clear(); s.hint.clear(); s.hold = 0; s.found = 4; s.total = 12; s.foeOn[0] = s.foeOn[1] = on; }
+    if (!on) { if (g_snap.pvp.mode == GM_House) g_snap.pvp = PvpSnap(); return; }
+    homes::Home h; std::string why; homes::Options o; o.map = map; o.look = 0; homes::Compose(o, seed, h, why);
+    std::lock_guard<std::mutex> lk(nights::g_nights.m); auto& n = nights::g_nights; n.v = nights::View(); n.plan = h.plan; ++n.planRev; n.away = true; n.origin = {500, 12, 0}; n.seen.assign(h.plan.c.size(), 1); const P3 m = h.plan.Mid(h.plan.start); n.v.me = {500 + m.x, 12, m.z};
+    std::lock_guard<std::mutex> l2(homes::g_home.m); auto& s = homes::g_home; int k = 0;
+    for (int c : {h.door.cell, h.panel.cell, h.fuse.cell, h.plan.gate - 1, h.hatch.cell}) { const P3 q = h.plan.Mid(c); s.marks.push_back({k++, c, {500 + q.x, 14, q.z}}); }
+    s.foe[0] = {510, 12, 10}; s.foe[1] = {520, 12, 14}; g_snap.pvp.on = true; g_snap.pvp.mode = GM_House;
+}
+static void Fresh() { g_cfg = Config(); g_cuiRules.clear(); g_cuiPages.clear(); g_cuiButtons.clear(); g_toasts.clear(); FakeNight(false); FakeHome(false); g_ntPage = 0; g_hmPage = 0; }
 #else
 static void Fresh() { g_cfg = Config(); g_cuiRules.clear(); g_cuiPages.clear(); g_toasts.clear(); }
 #endif
@@ -728,6 +738,18 @@ static void Clicks() {
         Seg("edf", 1); CHECK(g_ed.p.f == 2 && g_ed.p.start == 0); Seg("edt", ET_Erase); drag({{0.5f, 0.5f}}); CHECK(g_ed.p.start < 0 && !house::Check(g_ed.p, why));
         const int was = g_cfg.ntMap = house::MP_Any; Btn("edv1"); CHECK(g_cfg.ntMap == was); Btn("edb2"); CHECK(g_ed.p.Room(1)); Btn("edb2"); CHECK(!g_ed.p.Room(1));
     }
+    // ---- the ordinary game in another house
+    { UiSetMenuOpen(false); Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(kTabHomes); const int n = g_pvpStarts, was0 = n;
+      CHECK(g_hmPre.ok); Btn("hmgo"); CHECK(g_pvpStarts == n + 1 && g_pvpAsk == GM_House && !g_open && g_cfg.pvpMode == 0); UiSetMenuOpen(true); Frame(20);
+      for (int i = 1; i <= house::MP_Count - 1; ++i) { Btn("hmm", "next"); CHECK(g_cfg.hmMap == i % (house::MP_Count - 1) + 1); }
+      Btn("hmm", "next"); { const int was = g_cfg.hmSeed; Btn("hmnext"); CHECK(g_cfg.hmSeed != was && g_cfg.hmSeed >= 1 && g_cfg.hmSeed <= 999999); } Btn("hml", "next"); CHECK(g_cfg.hmLook == 1); Row("hmr"); CHECK(g_cfg.hmFresh);
+      Seg("hmpg", 1); CHECK(g_hmPage == 1); Btn("hmd", "next"); CHECK(g_cfg.hmDiff == 2); Btn("hmy", "next"); CHECK(g_cfg.hmDays == 1); Row("hmg"); CHECK(!g_cfg.hmGranny); Seg("hmp", 2); CHECK(g_cfg.hmGrandpa == 2);
+      Row("hmxd"); Row("hmxc"); Row("hmxl"); CHECK(!g_cfg.hmDoor && !g_cfg.hmCar && !g_cfg.hmLair); Frame(5); CHECK(g_hmPre.ok && g_hmPre.h.door.cell >= 0); Row("hmxc"); Row("hmxl"); Frame(5); CHECK(g_hmPre.h.door.cell < 0 && g_hmPre.h.hatch.cell >= 0 && g_hmPre.h.plan.gate >= 0);
+      Seg("hmpg", 2); Btn("hmsp", "next"); CHECK(g_cfg.hmSpread == 2); Row("hmbw"); Row("hmpp"); CHECK(g_cfg.hmBow && g_cfg.hmSpray);
+      Seg("hmpg", 3); Seg("hmmk", 2); Seg("hmtg", 0); Row("hmct"); CHECK(g_cfg.hmMarks == 2 && g_cfg.hmTags == 0 && !g_cfg.hmCount); Row("nm"); CHECK(!g_cfg.ntMini);
+      g_cfg.hmMap = house::MP_Own + 4; Seg("hmpg", 0); Frame(5); CHECK(!g_hmPre.ok && !g_hmPre.why.empty()); { const int k = g_pvpStarts; Btn("hmgo"); CHECK(g_pvpStarts == k); } g_cfg.hmMap = 1;       // an own map that was never drawn
+      std::string e4; const std::string now = Now(); const Config was = g_cfg; ConfigResetAll(); CHECK(g_cfg.hmMap == 1 && g_cfg.hmDiff == 1); CHECK(ConfigFromJson(now, nullptr, &e4)); CHECK(g_cfg.hmDiff == was.hmDiff && g_cfg.hmGrandpa == 2 && g_cfg.hmSpread == 2 && g_cfg.hmBow && g_cfg.hmMarks == 2 && !g_cfg.hmGranny);
+      Fresh(); FakeGame(); FakeHome(true); UiSetMenuOpen(false); Frame(30); CHECK(g_hm.on && g_hm.marks.size() == 5); UiSetMenuOpen(true); Tab(kTabHomes); { const int k = g_pvpStarts; Btn("hmgo"); CHECK(g_pvpStarts == k + 1); } UiSetMenuOpen(true); Frame(20); { const int k = g_pvpLeaves; Btn("hmquit"); CHECK(!g_open && g_pvpLeaves == k + 1); g_pvpLeaves = k; } FakeHome(false); FakeMenu(); g_pvpStarts = was0; }
     UiSetMenuOpen(false); FakeNight(false); Frame(30);
     g_pvpStarts = 0;
     // ---- PvP tab and its panel
@@ -780,7 +802,7 @@ static void Clicks() {
     Btn("homeoff"); CHECK(!g_cfg.god && !g_cfg.fly);
     for (int i = 0; i < kTabCount; ++i) if (i != kTabHome) { Tab(kTabHome); Press(In(In(Content(), 100 + i), "##go")); CHECK(g_cfg.tab == i); }
     g_cfg.menuHide = 1 << 9; Tab(kTabHome); Press(In(In(Content(), 100 + 9), "##go")); CHECK(g_cfg.tab == kTabHome); g_cfg.menuHide = 0;
-    g_cfg.menuOrder = "9,2,1"; CHECK(TabList()[0] == kTabHome && TabList()[1] == 9 && TabList()[2] == 2 && TabList()[3] == 1); g_cfg.menuOrder.clear();
+    g_cfg.menuOrder = "9,2,1"; CHECK(TabList()[0] == kTabHome && TabList()[1] == kTabHomes && TabList()[2] == 9 && TabList()[3] == 2 && TabList()[4] == 1); g_cfg.menuOrder.clear();
     GuideClicks();
     NavClicks();
     Fresh(); FakeGame(); UiSetMenuOpen(true); g_cfg.menuH = 950; Tab(kTabHome);
@@ -904,8 +926,8 @@ static void Look30() {
     // ---- tabs: order and hiding
     Fresh(); FakeMenu(); Tab(kTabTheme); g_themeSub = 5; Frame(5);
     auto tabBtn = [&](int i, const char* n) { Press(In(In(In(Content(), 3000 + i), n), "##b")); };
-    auto place = [](int tab) { auto& l = TabList(); return (int)(std::find(l.begin(), l.end(), tab) - l.begin()); };
-    CHECK(TabList().size() == (size_t)kTabCount && TabList()[0] == kTabHome && place(1) == 1 && place(2) == 2);
+    auto place = [](int tab) { auto& l = TabList(); return (int)(std::find(l.begin(), l.end(), tab) - l.begin()) - 1; };      // after both tabs of the first group
+    CHECK(TabList().size() == (size_t)kTabCount && TabList()[0] == kTabHome && TabList()[1] == kTabHomes && place(1) == 1 && place(2) == 2);
     tabBtn(2, "up"); CHECK(place(2) == 1 && place(1) == 2); tabBtn(2, "up"); CHECK(place(2) == 1);        // a tab stays inside its group
     tabBtn(2, "dn"); CHECK(place(2) == 2);
     tabBtn(kTabFind, "grp"); CHECK(GroupOf(kTabFind) == 3 && place(kTabFind) > place(kTabStats)); for (int i = 0; i < 4; ++i) tabBtn(kTabFind, "grp"); CHECK(GroupOf(kTabFind) == 2 && g_cfg.menuGroups.empty());
@@ -990,7 +1012,7 @@ static void Fuzz(unsigned seed) {
               for (auto& b : g_cuiButtons) if (rnd(3) == 0) { b.act = rnd(CA_Count); b.arg = rnd(40); b.where = rnd(3); b.text = rnd(2) ? "bind_god" : rnd(2) ? "нет такого" : ""; b.label = rnd(3) ? "" : "Очень длинное название своей кнопки, которое никуда не влезет"; if (rnd(3) == 0) g_ruleOpen = CuiButtonKey(b.id); }
               auto look = [&](const std::string& k) { CuiElemRule& r = g_cuiRules[k]; r.place = rnd(5); r.order = rnd(5) - 2; r.accent = rnd(2); r.wide = rnd(2); r.native = rnd(2); CuiLook& l = r.look; l.style = rnd(14) - 1; l.edge = rnd(3); l.align = rnd(4) - 1; l.side = rnd(3); l.icon = rnd(kLookIconCount + 3); l.glow = rnd(3) - 1; l.shadow = rnd(3) - 1; l.arrow = rnd(3) - 1; l.bar = rnd(3) - 1; l.edgeW = 0.5f + rnd(15) / 2.f; l.radius = rnd(57) - 1.f; l.height = rnd(3) ? 0.f : 24.f + rnd(130); l.width = 0.2f + rnd(9) / 10.f; l.text = 0.6f + rnd(15) / 10.f; l.gap = rnd(4) ? 0.f : rnd(80); l.fillOn = rnd(2); l.textOn = rnd(2); l.edgeOn = rnd(2); l.accOn = rnd(2); l.sub = rnd(3) ? "" : "вторая строка"; };
               if (rnd(2)) for (auto& e : g_page) if (rnd(3) == 0) { look(ElemKey(e)); if (rnd(4) == 0) g_ruleOpen = ElemKey(e); } if (rnd(2)) for (auto& b : g_cuiButtons) if (rnd(2)) look(CuiButtonKey(b.id)); if (rnd(6) == 0) { g_cuiRules.clear(); g_cuiButtons.clear(); } }
-            if (rnd(3) == 0) { FakeNight(rnd(4) != 0, rnd(3), rnd(5), rnd(house::MP_Own)); g_ntPage = rnd(5); g_ed.tool = rnd(7); g_cfg.homeArt = rnd(2); g_cfg.homeHide = rnd(512); g_cfg.homeFirst = rnd(2); if (rnd(2)) { g_cfg.tab = kTabHome; g_cfg.ntMode = rnd(3); } } g_themeSub = rnd(6); g_cfg.menuStyle = 2 + rnd(2); if (rnd(2) == 0) g_cfg.tab = kTabHome + rnd(14); FakeNav(rnd(3) != 0); g_navSub = rnd(3); g_hudSub = rnd(4); g_hudSel = rnd(WG_Count); FakeTimer(rnd(3), rnd(3) ? (float)rnd(5000) + rnd(1000) / 1000.f : 0.f, rnd(3) == 0, rnd(3) == 0, rnd(4) == 0); if (rnd(3) == 0) tmr::g_timer.hasBase = false; g_recSel = rnd(3) ? -1 : 2; g_cfg.wdTheme = rnd(3); g_cfg.wdAlarm = rnd(2); g_cfg.wdRound = rnd(21) / 10.f; g_cfg.wdTint = rnd(7) / 10.f; g_cfg.tmDigits = rnd(4); g_cfg.tmSplits = rnd(7); g_cfg.tmLabel = rnd(2); g_cfg.tmBest = rnd(2); g_cfg.tmBar = rnd(2); g_cfg.tmGrad = rnd(2); g_cfg.tmGlow = rnd(11) / 10.f; if (rnd(6) == 0) g_hudEdit = g_open; { Config& c = g_cfg; for (auto& w : c.wid) { w.on = rnd(2); w.look = rnd(&w == &c.wid[WG_Timer] ? 5 : 3); w.back = rnd(3); if (rnd(4) == 0) { w.x = rnd(101) / 100.f; w.y = rnd(101) / 100.f; } } for (bool* b : {&c.navOn, &c.navEnd, &c.foeWay, &c.foeDest, &c.foeLook, &c.foeState, &c.foeMain, &c.hideShow, &c.ghostOn, &c.dangOn, &c.dangState, &c.mapTurn, &c.cmpItems, &c.cmpHide}) *b = rnd(2); c.navStyle = rnd(4); c.ghostLook = rnd(3); c.dangStyle = rnd(3); c.escExit = rnd(6); c.mapRange = 8.f + rnd(43); auto& n = nav::g_nav; n.cam.pos = {(float)rnd(20) - 10, (float)rnd(9), (float)rnd(20) - 10}; n.ghost.p = {(float)rnd(8) - 4, 0, (float)rnd(8) - 4}; if (rnd(4) == 0) n.state = rnd(4); n.turn.kind = rnd(8); } g_wmSub = rnd(6); g_routeSub = rnd(4); g_overSub = rnd(3); g_cfg.menuRows = rnd(2); g_cfg.menuTabLook = rnd(3); g_cfg.menuTabH = 30.f + rnd(21); FakeGuide(rnd(2)); g_cfg.crossOn = g_cfg.keysOn = g_cfg.speedOn = rnd(2); g_cfg.guideStyle = rnd(3); if (rnd(3) == 0) { g_cfg.menuGroups.clear(); for (int q = rnd(9); q > 0; --q) MoveToGroup(rnd(kTabCount), rnd(kGroupCount)); } if (rnd(2)) { WmLook(rnd(12), g_cfg); g_cfg.wmPos = rnd(6); g_cfg.wmShow = rnd(4); g_cfg.wmEnter = rnd(2); g_cfg.wmFx = rnd(7); g_cfg.wmFxAll = rnd(2); g_cfg.wmStyle = rnd(5); g_cfg.wmColumn = rnd(2); g_cfg.wmEdge = rnd(4); g_cfg.wmFill = rnd(3); g_cfg.wmIcon = rnd(11); g_cfg.wmSpace = (float)rnd(9); g_cfg.wmOutline = rnd(2); g_cfg.wmUpper = rnd(2); g_cfg.wmFont = rnd(4); for (auto& e : kWmEls) g_cfg.*e.on = rnd(2); g_cfg.wmText = rnd(3) ? "ZenClient" : rnd(2) ? "{fps} \xff\xd0 {" : ""; } FakeWorld(rnd(3) != 0); world::g_world.rewinding = rnd(4) == 0; world::g_world.hold = rnd(4) ? 0 : rnd(32); g_cfg.senseOn = rnd(2); g_cfg.menuDecor = rnd(6); if (rnd(3) == 0) { g_cfg.menuFont = rnd(7); g_cfg.menuHide = rnd(33554432); g_cfg.blurBack = rnd(2); g_cfg.menuSideRight = rnd(2); } g_cfg.pvpMode = rnd(GM_Count); FakePvp(rnd(2), (float)rnd(120), (float)rnd(150), rnd(GM_Count)); g_snap.pvp.over = rnd(4) == 0; g_snap.pvp.hurts = rnd(9); }
+            if (rnd(3) == 0) { FakeNight(rnd(4) != 0, rnd(3), rnd(5), rnd(house::MP_Own)); g_ntPage = rnd(5); FakeHome(rnd(3) == 0, 1 + rnd(house::MP_Own - 1), rnd(999)); g_hmPage = rnd(4); g_cfg.hmMap = 1 + rnd(house::MP_Count - 1); g_cfg.hmSeed = 1 + rnd(9999); g_cfg.hmSize = rnd(5); g_cfg.hmDoor = rnd(2); g_cfg.hmCar = rnd(2); g_cfg.hmLair = rnd(2); g_cfg.hmTags = rnd(3); g_cfg.hmMarks = rnd(3); g_ed.tool = rnd(7); g_cfg.homeArt = rnd(2); g_cfg.homeHide = rnd(512); g_cfg.homeFirst = rnd(2); if (rnd(2)) { g_cfg.tab = kTabHome; g_cfg.ntMode = rnd(3); } } g_themeSub = rnd(6); g_cfg.menuStyle = 2 + rnd(2); if (rnd(2) == 0) g_cfg.tab = kTabHome + rnd(14); FakeNav(rnd(3) != 0); g_navSub = rnd(3); g_hudSub = rnd(4); g_hudSel = rnd(WG_Count); FakeTimer(rnd(3), rnd(3) ? (float)rnd(5000) + rnd(1000) / 1000.f : 0.f, rnd(3) == 0, rnd(3) == 0, rnd(4) == 0); if (rnd(3) == 0) tmr::g_timer.hasBase = false; g_recSel = rnd(3) ? -1 : 2; g_cfg.wdTheme = rnd(3); g_cfg.wdAlarm = rnd(2); g_cfg.wdRound = rnd(21) / 10.f; g_cfg.wdTint = rnd(7) / 10.f; g_cfg.tmDigits = rnd(4); g_cfg.tmSplits = rnd(7); g_cfg.tmLabel = rnd(2); g_cfg.tmBest = rnd(2); g_cfg.tmBar = rnd(2); g_cfg.tmGrad = rnd(2); g_cfg.tmGlow = rnd(11) / 10.f; if (rnd(6) == 0) g_hudEdit = g_open; { Config& c = g_cfg; for (auto& w : c.wid) { w.on = rnd(2); w.look = rnd(&w == &c.wid[WG_Timer] ? 5 : 3); w.back = rnd(3); if (rnd(4) == 0) { w.x = rnd(101) / 100.f; w.y = rnd(101) / 100.f; } } for (bool* b : {&c.navOn, &c.navEnd, &c.foeWay, &c.foeDest, &c.foeLook, &c.foeState, &c.foeMain, &c.hideShow, &c.ghostOn, &c.dangOn, &c.dangState, &c.mapTurn, &c.cmpItems, &c.cmpHide}) *b = rnd(2); c.navStyle = rnd(4); c.ghostLook = rnd(3); c.dangStyle = rnd(3); c.escExit = rnd(6); c.mapRange = 8.f + rnd(43); auto& n = nav::g_nav; n.cam.pos = {(float)rnd(20) - 10, (float)rnd(9), (float)rnd(20) - 10}; n.ghost.p = {(float)rnd(8) - 4, 0, (float)rnd(8) - 4}; if (rnd(4) == 0) n.state = rnd(4); n.turn.kind = rnd(8); } g_wmSub = rnd(6); g_routeSub = rnd(4); g_overSub = rnd(3); g_cfg.menuRows = rnd(2); g_cfg.menuTabLook = rnd(3); g_cfg.menuTabH = 30.f + rnd(21); FakeGuide(rnd(2)); g_cfg.crossOn = g_cfg.keysOn = g_cfg.speedOn = rnd(2); g_cfg.guideStyle = rnd(3); if (rnd(3) == 0) { g_cfg.menuGroups.clear(); for (int q = rnd(9); q > 0; --q) MoveToGroup(rnd(kTabCount), rnd(kGroupCount)); } if (rnd(2)) { WmLook(rnd(12), g_cfg); g_cfg.wmPos = rnd(6); g_cfg.wmShow = rnd(4); g_cfg.wmEnter = rnd(2); g_cfg.wmFx = rnd(7); g_cfg.wmFxAll = rnd(2); g_cfg.wmStyle = rnd(5); g_cfg.wmColumn = rnd(2); g_cfg.wmEdge = rnd(4); g_cfg.wmFill = rnd(3); g_cfg.wmIcon = rnd(11); g_cfg.wmSpace = (float)rnd(9); g_cfg.wmOutline = rnd(2); g_cfg.wmUpper = rnd(2); g_cfg.wmFont = rnd(4); for (auto& e : kWmEls) g_cfg.*e.on = rnd(2); g_cfg.wmText = rnd(3) ? "ZenClient" : rnd(2) ? "{fps} \xff\xd0 {" : ""; } FakeWorld(rnd(3) != 0); world::g_world.rewinding = rnd(4) == 0; world::g_world.hold = rnd(4) ? 0 : rnd(32); g_cfg.senseOn = rnd(2); g_cfg.menuDecor = rnd(6); if (rnd(3) == 0) { g_cfg.menuFont = rnd(7); g_cfg.menuHide = rnd(33554432); g_cfg.blurBack = rnd(2); g_cfg.menuSideRight = rnd(2); } g_cfg.pvpMode = rnd(GM_Count); FakePvp(rnd(2), (float)rnd(120), (float)rnd(150), rnd(GM_Count)); g_snap.pvp.over = rnd(4) == 0; g_snap.pvp.hurts = rnd(9); }
         io.AddMousePosEvent((float)rnd((int)g_w), (float)rnd((int)g_h));
         if (rnd(4) == 0) io.AddMouseWheelEvent(0, (float)(rnd(7) - 3));
         Frame(1);
@@ -1183,7 +1205,7 @@ static void Perf() {
     Fresh(); g_cfg.customUi = true; FakePause(3); run("custom pause menu"); Fresh(); FakeMenu(true); g_cfg.customUi = true;
 #endif
     UiSetMenuOpen(true);
-    static const char* n[] = {"tab visuals", "tab player", "tab resources", "tab interface", "tab theme", "tab client", "tab configs", "tab notifications", "tab key binds", "tab pvp", "tab items", "tab home", "tab map", "tab time", "tab rules", "tab statistics", "tab watermark", "tab search", "tab route", "tab training", "tab overlay", "tab navigator", "tab escape", "tab ghost", "tab hud studio"};
+    static const char* n[] = {"tab visuals", "tab player", "tab resources", "tab interface", "tab theme", "tab client", "tab configs", "tab notifications", "tab key binds", "tab pvp", "tab items", "tab home", "tab map", "tab time", "tab rules", "tab statistics", "tab watermark", "tab search", "tab route", "tab training", "tab overlay", "tab navigator", "tab escape", "tab ghost", "tab hud studio", "tab houses"};
     for (int i = 0; i < kTabCount; ++i) { g_cfg.tab = i; run(n[i]); }
 #ifndef ZEN_BASE
     g_cfg.menuDecor = 4; run("window, matrix");
@@ -1206,6 +1228,18 @@ static void ShotsNights(const std::string& dir) {
     SavePng(Grid(v, 4), dir + "\\n_tab.png"); v.clear();
     for (int k = 0; k < 4; ++k) { UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); if (k) { FakeNight(true, 1); g_snap.pvp = PvpSnap(); nights::g_nights.v.on = false; g_cfg.ntMode = 1; } g_w = k == 2 ? 660 : 860; g_h = k == 3 ? 900 : 620; g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = k == 3 ? 880 : 600; g_cfg.tab = kTabHome; if (k == 3) { g_cfg.homeArt = false; g_cfg.homeHide = 0x1A8; g_cfg.homeFirst = 1; } UiSetMenuOpen(true); shot(120); }
     SavePng(Grid(v, 2), dir + "\\n_home.png");
+}
+static void ShotsHomes(const std::string& dir) {
+    std::vector<Image> v; auto shot = [&](int n) { Image i; Frame(n, &i); v.push_back(std::move(i)); };
+    for (int k = 0; k < 8; ++k) {
+        UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); g_w = k == 6 ? 660 : 860; g_h = 980; UiOnResize(g_w, g_h); g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 960; g_cfg.tab = kTabHomes; g_hmPage = k < 4 ? k : 0;
+        g_cfg.hmMap = k < 4 ? 3 + k : k == 4 ? house::MP_Random : k == 5 ? house::MP_Maze : k == 6 ? house::MP_Ward : house::MP_Own; g_cfg.hmSize = k == 5 ? 4 : 3; g_cfg.hmSeed = 5; UiSetMenuOpen(true); shot(120);
+    }
+    SavePng(Grid(v, 4), dir + "\\hm_tab.png"); v.clear(); g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h);
+    for (int k = 0; k < 4; ++k) { UiSetMenuOpen(false); Fresh(); FakeGame(); FakeNav(true); g_snap.esp.clear(); FakeHome(true, k == 1 ? house::MP_Ward : house::MP_Manor); g_cfg.hmMarks = 2; g_cfg.hmTags = 2; g_cfg.ntMiniFoes = true;
+        if (k == 0) { auto& n = nights::g_nights; n.v.me = {0, 0, -4}; int q = 0; for (auto& m : homes::g_home.marks) m.p = {-7.f + 3.4f * q, 2, 6.f + 2 * (q % 3)}, ++q; n.origin = {-20, 0, -14}; }
+        if (k == 2) { homes::g_home.lair = true; nights::g_nights.away = false; homes::g_home.hint = "чтобы вернуться в дом"; homes::g_home.hold = 0.5f; homes::g_home.hidden = true; } if (k == 3) { homes::g_home.building = true; homes::g_home.on = false; } shot(120); }
+    SavePng(Grid(v, 2, 2), dir + "\\hm_game.png");
 }
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
@@ -1248,7 +1282,7 @@ int main(int argc, char** argv) {
     } else if (mode == "perf") Perf();
 #ifndef ZEN_BASE
     else if (mode == "shots") Shots(arg);
-    if (mode == "nights") ShotsNights(arg); else if (mode == "nav") Nav311(arg); else if (mode == "timer") Timer312(arg); else if (mode == "buttons") Shots313(arg);
+    if (mode == "nights") ShotsNights(arg); else if (mode == "homes") ShotsHomes(arg); else if (mode == "nav") Nav311(arg); else if (mode == "timer") Timer312(arg); else if (mode == "buttons") Shots313(arg);
     else if (mode == "styles") Styles(arg);
     else if (mode == "click") Clicks();
     else if (mode == "look") Look30();
