@@ -380,7 +380,8 @@ Entry g_entries[] = {
     {"blur_hud", 'b', &g_cfg.blurHud},
     {"blur_back", 'b', &g_cfg.blurBack},
     // PvP
-    {"pvp_mode", 'i', &g_cfg.pvpMode, 0, 9},
+    {"pvp_mode", 'i', &g_cfg.pvpMode, 0, 6},
+    {"nt_mode", 'i', &g_cfg.ntMode, 0, 2}, {"home_art", 'b', &g_cfg.homeArt}, {"home_quick", 'b', &g_cfg.homeQuick}, {"home_tabs", 'b', &g_cfg.homeTabs}, {"home_info", 'b', &g_cfg.homeInfo}, {"home_first", 'i', &g_cfg.homeFirst, 0, 1}, {"home_hide", 'i', &g_cfg.homeHide, 0, 511},
     {"pvp_best_wave", 'i', &g_cfg.pvpBestWave, 0, 9999},
     {"pvp_best_kills", 'i', &g_cfg.pvpBestKills, 0, 9999},
     {"pvp_best_time", 'f', &g_cfg.pvpBestTime, 0.f, 86400.f},
@@ -1010,7 +1011,7 @@ static std::string SettingLabel(const std::string& key) {
         {"hud_on", "Информационная панель"}, {"radar_on", "Радар"}, {"accent", "Акцентный цвет"}};
     if (auto it = exact.find(key); it != exact.end()) return it->second;
     static const std::pair<const char*, const char*> prefix[] = {{"cui_", "Интерфейс"}, {"accent_", "Акцент"}, {"menu_", "Меню"}, {"wm_", "Водяной знак"},
-        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"nt_", "Долгие режимы"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
+        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"nt_", "Долгие режимы"}, {"home_", "Главная"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
         {"moment_", "Моменты"}, {"caught_", "Тренировка"}, {"kit_", "Старт забега"}, {"slot", "Быстрые предметы"}, {"cross_", "Прицел"}, {"keys_", "Клавиши на экране"}, {"speed_", "Скорость на экране"},
         {"nav_", "Навигатор"}, {"foe_", "Планы врагов"}, {"foes_", "Карточки врагов"}, {"hide_", "Укрытия"}, {"esc_", "Побег"}, {"ghost_", "Призрак"}, {"dang_", "Тревога по краям"}, {"cmp_", "Компас"}, {"map_", "Мини-карта"}, {"wd_", "Виджеты"}, {"tm_", "Таймер забега"}};
     // widgets: "w_<which>_<what>", places of the older blocks: "pl_<which>_x"
@@ -1039,7 +1040,7 @@ static std::string SettingLabel(const std::string& key) {
         {"menu_switch", "вид переключателей"}, {"menu_slider", "вид ползунков"}, {"accent_rainbow", "радуга"}, {"accent_rainbow_speed", "скорость радуги"},
         {"blur_on", "включён"}, {"blur_power", "сила"}, {"blur_tint", "плотность стекла"}, {"blur_sat", "насыщенность"}, {"blur_menu", "окно ZenClient"}, {"blur_cui", "меню игры"},
         {"blur_toast", "уведомления"}, {"blur_hud", "водяной знак, панель и радар"}, {"blur_back", "игра за меню"},
-        {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"world_log", "вести карту и журнал"}, {"rewind_speed", "скорость"}, {"rewind_foes", "вместе с врагами"}, {"auto_on", "включена"}, {"auto_rules", "правила"}, {"auto_slow", "замедление"}, {"sense_on", "включено"}, {"sense_dist", "дальность"}, {"pvp_mode", "выбранный режим"}, {"pvp_map", "карта"}, {"nt_map", "карта"}, {"nt_lives", "жизни"}, {"nt_size", "размер дома"}, {"nt_length", "длина ночи"}, {"nt_curses", "проклятия"}, {"nt_bright", "яркость ламп"}, {"nt_ambient", "общий свет"}, {"nt_flicker", "мигание ламп"}, {"nt_lantern", "фонарь"}, {"nt_lantern_k", "яркость фонаря"},
+        {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"world_log", "вести карту и журнал"}, {"rewind_speed", "скорость"}, {"rewind_foes", "вместе с врагами"}, {"auto_on", "включена"}, {"auto_rules", "правила"}, {"auto_slow", "замедление"}, {"sense_on", "включено"}, {"sense_dist", "дальность"}, {"pvp_mode", "выбранный режим"}, {"nt_mode", "выбранный режим"}, {"home_art", "картинки режимов"}, {"home_quick", "быстрые функции"}, {"home_tabs", "разделы"}, {"home_info", "что сейчас выбрано"}, {"home_first", "что выше"}, {"home_hide", "скрытые функции"}, {"pvp_map", "карта"}, {"nt_map", "карта"}, {"nt_lives", "жизни"}, {"nt_size", "размер дома"}, {"nt_length", "длина ночи"}, {"nt_curses", "проклятия"}, {"nt_bright", "яркость ламп"}, {"nt_ambient", "общий свет"}, {"nt_flicker", "мигание ламп"}, {"nt_lantern", "фонарь"}, {"nt_lantern_k", "яркость фонаря"},
         {"nt_hud", "карточка ночи"}, {"nt_hud_accent", "цветом акцента"}, {"nt_marks", "метки вещей"}, {"nt_note", "крупные сообщения"}, {"nt_hud_pos", "угол карточки"}, {"nt_hud_scale", "размер карточки"}, {"nt_hud_alpha", "плотность карточки"}, {"nt_hud_round", "скругление"}, {"nt_mini", "план дома"}, {"nt_mini_turn", "план поворачивается"}, {"nt_mini_foes", "враги на плане"}, {"nt_mini_pos", "угол плана"}, {"nt_mini_size", "размер плана"}, {"nt_mini_alpha", "плотность плана"}, {"nt_lamp", "цвет ламп"}, {"nt_col", "цвет"}, {"pvp_best_wave", "рекорд волн"}, {"pvp_best_kills", "рекорд на время"}, {"pvp_best_time", "рекорд выживания"}, {"pvp_level", "уровень врагов"}, {"pvp_rounds", "побед до конца"}, {"pvp_hp_mine", "ваше здоровье"},
         {"pvp_hp_his", "здоровье врагов"}, {"pvp_dmg_mine", "ваш урон"}, {"pvp_dmg_his", "урон деда"}, {"pvp_respawn", "возвращение врагов"}, {"pvp_hunt", "враги ищут вас"},
         {"pvp_grab", "захват вблизи"}, {"pvp_heal", "лечение за убийство"}, {"pvp_fx", "эффекты попаданий"}, {"wm_pos", "место"}, {"wm_style", "стиль"}, {"wm_name", "название"}, {"wm_fps", "FPS"}, {"wm_time", "время"}, {"wm_coins", "монеты"},

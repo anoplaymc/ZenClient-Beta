@@ -172,6 +172,7 @@ Outcome EndNight(Run& r, Meta& m, const Options& opt, bool won, int loot, bool h
     } else if (won) {
         give = r.kind == K_Curse ? 3 + r.night + q.need / 2 : 5 + 2 * r.night;
         if (q.boss) give += 10;
+        if (r.kind == K_Curse) give += std::clamp(loot, 0, kMostExtra);
         give = (int)std::lround(give * q.reward * (1 + 0.2 * r.boon[B_Greed]));
         ++r.taken;
         if (counts && r.kind == K_Curse) {
@@ -270,23 +271,23 @@ Places PlacesOf(const house::Plan& p, const house::Build& b, P3 at) {
         if (d[i] <= 0 || p.c[i].stair >= 0 || i == p.exit) continue;
         bool step = false; for (int j : p.From(i)) step |= p.c[j].stair >= 0;
         if (step) continue;
-        w.spots.push_back(put(p.Spot(i))); w.dist.push_back((float)d[i] / most);
+        w.spots.push_back(put(p.Spot(i))); w.dist.push_back((float)d[i] / most); w.room.push_back(p.c[i].prop ? 0.3f : house::kCell * 0.5f - 1.f);
         if (const float s = std::fabs((float)d[i] / most - 0.4f) + (p.c[i].prop ? 0.3f : 0.f); s < best) { best = s; mid = (int)w.spots.size() - 1; }
     }
-    if (mid >= 0) { w.engine = w.spots[mid]; w.spots.erase(w.spots.begin() + mid); w.dist.erase(w.dist.begin() + mid); } else w.engine = w.exit;
+    if (mid >= 0) { w.engine = w.spots[mid]; w.spots.erase(w.spots.begin() + mid); w.dist.erase(w.dist.begin() + mid); w.room.erase(w.room.begin() + mid); } else w.engine = w.exit;
     for (auto& h : b.hides) w.hides.push_back(put(h));
     return w;
 }
 
 bool Night::Near(P3 a, P3 b, float r) const { return std::hypot(a.x - b.x, a.z - b.z) < r && std::fabs(a.y - b.y) < 2.5f; }
-void Night::Begin(const Run& r, const Meta& m, const Options& o, const Places& where) {
-    *this = Night(); kind = r.kind; rules = RulesOf(r, o); at = where; rng = house::Rng(Mix(rules.seed, 99));
+void Night::Begin(const Run& r, const Meta& m, const Options& o, const Places& where, uint32_t luck) {
+    *this = Night(); kind = r.kind; rules = RulesOf(r, o); at = where; rng = house::Rng(Mix(rules.seed ^ luck, 99));
     speed = Speed(r, m); reach = 1.7f + 0.6f * r.boon[B_Reach]; sense = r.boon[B_Sense] ? 4.f + 10.f * r.boon[B_Sense] : 0.f; compass = r.boon[B_Compass] > 0;
     wards = Count(r, m, B_Ward); stuns = Count(r, m, B_Stun); dashes = r.boon[B_Dash]; foeSpeed = rules.slow;
     capacity = r.kind == K_Dawn ? 1 + r.boon[B_Bag] : (int)Capacity(r);
     if (rules.Has(C_Blind)) { sense = 0; compass = false; }
     dark = rules.Has(C_Dark); next = 1; hour = 0;
-    // souls and loot: far from the start and from each other
+    // loot: far from the start and from each other
     std::vector<int> left; for (int i = 0; i < (int)at.spots.size(); ++i) left.push_back(i);
     auto take = [&](float min) {
         int best = -1; float most = -1;
@@ -300,8 +301,8 @@ void Night::Begin(const Run& r, const Meta& m, const Options& o, const Places& w
         return p;
     };
     if (kind == K_Curse) {
-        rules.need = std::min(rules.need, std::max(1, (int)at.spots.size()));
-        for (int i = 0; i < rules.need; ++i) things.push_back({take(0.25f), TH_Soul, 0, false, next++});
+        for (int i = 0; i < 3; ++i) Soul(at.start);
+        soulT = 2.f + 4.f * rng.F();
     } else if (kind == K_Thief) {
         const int n = std::min((int)at.spots.size(), 9 + rules.size * 3); const float want = Quota(r.contract) * 0.75f; float sum = 0;
         for (int i = 0; i < n; ++i) {
@@ -311,6 +312,21 @@ void Night::Begin(const Run& r, const Meta& m, const Options& o, const Places& w
         }
         open = true;
     } else canT = 1;
+}
+static P3 Any(house::Rng& rng, const Places& at) {              // any point of the free floor
+    if (at.spots.empty()) return at.exit;
+    const int i = rng.Int((int)at.spots.size()); P3 p = at.spots[i];
+    if (i < (int)at.room.size()) { p.x += (rng.F() * 2 - 1) * at.room[i]; p.z += (rng.F() * 2 - 1) * at.room[i]; }
+    return p;
+}
+void Night::Soul(P3 me) {
+    P3 p = at.exit;
+    for (int k = 0; k < 12; ++k) {                              // only not on top of the player or of another one
+        p = Any(rng, at); bool good = !Near(me, p, 7);
+        for (auto& t : things) good = good && (t.taken || !Near(t.p, p, 4));
+        if (good) break;
+    }
+    things.push_back({p, TH_Soul, 0, false, next++, 25.f + 35.f * rng.F()});
 }
 P3 Night::Free() {
     P3 best = at.exit; float most = -1;
@@ -363,9 +379,19 @@ std::vector<Happened> Night::Step(const Input& in) {
     if (rules.Has(C_Hunt) && (int)(clock / 25) > (int)(was / 25)) huntT = 4;
 
     // ---- things
-    if (roam && kind != K_Dawn && (roamT += dt) > 120) {
+    if (roam && kind == K_Thief && (roamT += dt) > 120) {
         roamT = 0;
         for (auto& t : things) if (!t.taken && !Near(in.me, t.p, 15)) { t.p = Free(); ev.push_back({EV_Moved, t.id}); }
+    }
+    if (kind == K_Curse) {                                      // souls come all the time and do not wait for ever
+        int lying = 0; const int most = 4 + rules.size;
+        for (size_t i = 0; i < things.size(); ++i) {
+            if (things[i].taken) continue;
+            if ((things[i].left -= dt) > 0 || (things[i].left > -20 && Near(in.me, things[i].p, 8))) { ++lying; continue; }      // not from under the nose
+            things[i].taken = true; ev.push_back({EV_Gone, things[i].id});
+        }
+        if (lying < most && (soulT -= dt) <= 0) { soulT = 2.f + 5.f * rng.F(); Soul(in.me); ev.push_back({EV_New, next - 1}); }
+        if (things.size() > 64) things.erase(std::remove_if(things.begin(), things.end(), [](const Thing& t) { return t.taken; }), things.end());
     }
     for (auto& t : things) {
         if (t.taken || !Near(in.me, t.p, reach)) continue;

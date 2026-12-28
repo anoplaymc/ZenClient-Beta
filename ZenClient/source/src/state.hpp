@@ -174,7 +174,7 @@ struct Config {
     bool blurMenu = true, blurCui = true, blurToast = true, blurHud = false;
     bool blurBack = false;         // the whole game behind the open menu
     // ---- game modes
-    int pvpMode = 0;               // GameModeId (modes.hpp) chosen in the menu
+    int pvpMode = 0;               // GameModeId (modes.hpp) chosen in the mode tab, the short ones only
     int pvpBestWave = 0, pvpBestKills = 0;      // records
     float pvpBestTime = 0.f;
     int pvpLevel = 1;              // enemies: speed, reaction and sight: the game's difficulty 0..5
@@ -188,6 +188,8 @@ struct Config {
     bool pvpFx = true;             // red edges and the hit mark
     int pvpMap = 0;                // house::MapId of the short modes, 0: the house of the game
     // ---- the long modes (nights.hpp) and the houses of their own
+    int ntMode = 0;                // nights::Kind chosen in the first tab
+    bool homeArt = true, homeQuick = true, homeTabs = true, homeInfo = true; int homeFirst = 0, homeHide = 0;      // the first tab; homeHide: bits of kHome
     int ntMap = 1;                 // house::MapId for new runs
     int ntLives = 3, ntSize = 1;   // size of generated houses 0..4
     float ntLength = 1.f;          // of the nights until dawn

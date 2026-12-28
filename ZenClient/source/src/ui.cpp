@@ -897,9 +897,9 @@ const TabDef kTabs[] = {
     {"Конфиги", "Сохранение, сравнение, импорт и экспорт", IC_FOLDER},
     {"Уведомления", "Вид, цвета, категории и история", IC_BELL},
     {"Кейбинды", "Действия и функции на клавишах", IC_KEYS},
-    {"Режимы", "Долгие забеги, свои дома, дуэли и выживание", IC_TARGET},
+    {"Режимы", "Дуэли с Дедом, волны и выживание", IC_TARGET},
     {"Предметы", "Любой предмет сразу в руки", IC_BOX},
-    {"Главная", "Состояние игры, быстрые функции и разделы", IC_HOME},
+    {"Главная", "Долгие режимы, прокачка, свои карты и быстрые функции", IC_HOME},
     {"Карта", "Рисуется сама, а клик переносит на место", IC_MAP},
     {"Время", "Перемотка забега назад", IC_CLOCK},
     {"Автоматика", "Правила «если… то…»: клиент реагирует сам", IC_BOLT},
@@ -1643,7 +1643,7 @@ bool UiPauseActive() {
     return pause && !g_open && !g_disclaimerOpen;
 }
 
-bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabPvp || g_cfg.tab == kTabTime || g_cfg.tab == kTabRoute || g_cfg.tab == kTabTrain || g_cfg.tab >= kTabOver); }
+bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabHome || g_cfg.tab == kTabTime || g_cfg.tab == kTabRoute || g_cfg.tab == kTabTrain || g_cfg.tab >= kTabOver); }
 void UiCancelKey() { g_bindCapture = -1; }
 bool UiKeyUsed(int vk) { return BindOwner(vk) >= 0; }
 void UiKeyDown(int vk) {

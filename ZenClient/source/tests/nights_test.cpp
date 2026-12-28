@@ -41,6 +41,7 @@ static Result PlayNight(Run& r, Meta& m, const Options& o, float foeSpeed, bool 
         else if (!idle) {
             P3 to = w.exit; float best = 1e9f; bool go = false;
             for (auto& t : n.things) if (!t.taken && (t.kind != TH_Loot || n.weight + kLoot[t.loot].weight <= n.capacity) && (t.kind != TH_Can || n.cans < n.capacity)) { const auto& s = StepsTo(CellOf(me) < 0 ? g_plan.start : CellOf(me)); const float d = (float)s[std::max(0, CellOf(t.p))]; if (d >= 0 && d < best) { best = d; to = t.p; go = true; } }
+            if (r.kind == K_Curse && n.open) { to = w.exit; go = true; }
             if (r.kind == K_Dawn && n.cans > 0) { to = w.engine; go = true; }
             if (r.kind == K_Thief && (n.clock > n.rules.anger - 60 || !go)) { to = w.exit; in.use = n.Near(me, w.exit, 2.6f) && !n.carried; }
             Walk(me, to, 5.f * n.Moves() * in.dt);
@@ -51,7 +52,7 @@ static Result PlayNight(Run& r, Meta& m, const Options& o, float foeSpeed, bool 
         const int wards = n.wards, got = n.got; const float light = n.light;
         for (auto& e : n.Step(in)) {
             if (e.what == EV_Ward) { CHECK(n.wards == wards - 1); foe[e.i] = w.exit; }
-            if (e.what == EV_Open) { CHECK(n.got == n.rules.need); openSeen = true; }
+            if (e.what == EV_Open) { CHECK(n.got >= n.rules.need); openSeen = true; }
             if (e.what == EV_New) CHECK(CellOf(n.things.back().p) >= 0);
         }
         CHECK(n.got >= got && n.light >= 0 && n.light <= 100 && n.weight <= std::max(n.capacity, 0) && (r.kind == K_Dawn || light == n.light));
@@ -94,6 +95,21 @@ int main(int argc, char** argv) {
         }
         printf("mode %d with enemies: %.1f nights, with every upgrade %.1f\n", kind, plain, strong); CHECK(plain >= 1 && strong >= plain);
     }
+    // ---- souls: without end, anywhere, never the same way
+    { Meta x; Run c; Begin(c, K_Curse, x, o, 21); CHECK(Prepare(c, o)); const Places p = PlacesOf(g_plan, g_build, g_at); CHECK(p.room.size() == p.spots.size() && p.dist.size() == p.spots.size());
+      std::vector<P3> first[2]; std::set<int> cells; int made = 0, gone = 0, off = 0; size_t most = 0;
+      for (int pass = 0; pass < 2; ++pass) { Night n; n.Begin(c, x, o, p, 1000 + pass); Input in; in.dt = 0.1f; in.me = p.start; for (auto& t : n.things) first[pass].push_back(t.p);
+          for (int i = 0; i < 12000; ++i) {
+              for (auto& e : n.Step(in)) { made += e.what == EV_New; gone += e.what == EV_Gone; }
+              size_t lying = 0; for (auto& t : n.things) if (!t.taken) { ++lying; const int cell = CellOf(t.p); CHECK(cell >= 0 && g_plan.Walk(cell) && g_plan.c[cell].stair < 0); if (cell >= 0) cells.insert(cell); P3 mid = g_plan.Mid(cell); off += std::hypot(t.p.x - g_at.x - mid.x, t.p.z - g_at.z - mid.z) > 0.5f; }
+              most = std::max(most, lying); CHECK(lying <= 4u + n.rules.size && n.things.size() < 80);
+          }
+          CHECK(!n.over && n.got == 0); }
+      printf("souls: %d came and %d went in 40 minutes, %zu cells of %zu, up to %zu at once\n", made, gone, cells.size(), p.spots.size(), most);
+      CHECK(made > 200 && gone > 190 && cells.size() > p.spots.size() * 9 / 10 && off > 0 && most >= 4); CHECK(std::hypot(first[0][0].x - first[1][0].x, first[0][0].z - first[1][0].z) > 0.01f);
+      // the one next to the player stays; the ones above the need are paid for, ten at most
+      Night n; n.Begin(c, x, o, p, 5); Input in; in.dt = 0.1f; const P3 s = n.things[0].p; in.me = {s.x + 5, s.y, s.z}; for (int i = 0; i < 440; ++i) n.Step(in); CHECK(!n.things[0].taken); for (int i = 0; i < 400; ++i) n.Step(in); CHECK(n.things[0].taken && n.got == 0);
+      int paid[3]; for (int k = 0; k < 3; ++k) { Run q = c; Meta y; paid[k] = EndNight(q, y, o, true, k == 0 ? 0 : k == 1 ? 4 : 500, false).souls; } CHECK(paid[1] == paid[0] + 4 && paid[2] == paid[0] + kMostExtra); }
     // ---- the rules of single things
     m = Meta(); Begin(r, K_Curse, m, o, 9); CHECK(Prepare(r, o)); const Places w = PlacesOf(g_plan, g_build, g_at); CHECK(!w.hides.empty());
     { Night n; n.Begin(r, m, o, w); Input in; in.dt = 0.1f; in.me = w.hides[0]; for (int i = 0; i < 10; ++i) n.Step(in); CHECK(n.hidden && !n.Hunts());

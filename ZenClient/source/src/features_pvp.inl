@@ -239,12 +239,12 @@ void Off(const char* why) {
 bool PauseAlive() { return pz::selfH && il2::Alive(il2::GcGet(pz::selfH)) && U::FrameCount() - pz::lastFrame <= 10; }
 
 // again: another match of the mode being played, whatever is chosen in the menu now
-void Start(bool again) {
+void Start(bool again, int want = -1) {          // want: GameModeId, -1: the one of the mode tab
     if (!ready) { Toast("Режимы не работают с этой версией игры", TK_Error, TC_Game); return; }
     Il2CppObject* mm = g_inMenu ? il2::GcGet(g_mainMenuH) : nullptr;
     const MethodInfo* play = il2::Method(k_MainMenu, "OnClickPlay", 0);
     auto begin = [&](int scene) {
-        if (!again) mode = std::clamp(g_cfg.pvpMode, 0, GM_Count - 1);
+        if (!again) mode = std::clamp(want >= 0 ? want : g_cfg.pvpMode, 0, GM_Count - 1);
         levelScene = scene;
         for (Foe& f : foes) f.lvl = -1;
         Reset(); phase = PH_Loading; loadAt = GetTickCount64();

@@ -38,7 +38,7 @@ void NightCard(ImDrawList* dl, ImVec2 disp) {
     char b[128]; std::string title = "Ночь " + std::to_string(v.run.night), task, right; float part = 0; ImU32 bar = col;
     if (v.rules.boss) title += " · кровавая";
     if (v.run.kind == nights::K_Curse) {
-        task = v.open ? "Идите к выходу" : "Соберите души"; snprintf(b, sizeof b, "%d / %d", v.got, v.rules.need); right = b; part = v.rules.need ? (float)v.got / v.rules.need : 1.f;
+        task = v.open ? (v.got - v.rules.need < nights::kMostExtra ? "Выход открыт. Лишние души — в награду" : "Идите к выходу") : "Соберите души"; snprintf(b, sizeof b, "%d / %d", v.got, v.rules.need); right = b; part = v.rules.need ? std::min(1.f, (float)v.got / v.rules.need) : 1.f;
     } else if (v.run.kind == nights::K_Thief) {
         snprintf(b, sizeof b, "Ночь %d из %d", v.run.day + 1, nights::kContractDays); title = b;
         const float left = v.rules.anger - v.clock;
@@ -229,12 +229,6 @@ void DrawNights(ImDrawList* dl, ImVec2 disp) {
 }
 
 // ================================================================== the pages of the tab
-std::string NightRecord(int kind) {
-    const auto& m = g_nt.v.meta; const int b = m.best[kind]; const char* what = kind == nights::K_Curse ? "Рекорд, ночей: " : kind == nights::K_Thief ? "Рекорд, контрактов: " : "Рекорд, рассветов: ";
-    const nights::Run& r = g_nt.v.saved[kind]; std::string t = b ? what + std::to_string(b) : std::string("Рекорда пока нет");
-    if (r.Live()) t += " · сохранён забег, ночь " + std::to_string(r.night);
-    return t;
-}
 void MapChoice(const char* id, const char* title, int* v, bool own) {
     ChoiceRow(id, title, v, house::kMapNames, house::MP_Count);
     Note(house::kMapNotes[std::min(*v, (int)house::MP_Own)], false);
@@ -251,7 +245,7 @@ void NightPlay(int kind) {
     SectionLabel("КЛАВИШИ");
     BindRow(BA_NightStun); BindRow(BA_NightDash); if (kind == nights::K_Thief) BindRow(BA_NightLeave);
     static const char* tips[nights::K_Count] = {
-        "Пройденные комнаты появляются на плане дома. Шкаф прячет, если враг не видел, как вы в него зашли. Каждая пятая ночь — кровавая: два проклятия, зато два усиления.",
+        "Души появляются всё время и в случайных местах. Если долго не брать душу, она исчезнет и появится в другом. Когда выход открыт, можно собрать ещё до 10 душ: каждая прибавит одну к награде. Пройденные комнаты появляются на плане дома. Шкаф прячет, если враг не видел, как вы в него зашли. Каждая пятая ночь — кровавая: два проклятия, зато два усиления.",
         "Добыча поднимается сама, если подойти. Подойдите к воротам, чтобы сложить её, и можно идти за следующей. Попались — теряете то, что в сумке, и ночь заканчивается.",
         "Канистра поднимается сама. Подойдите с ней к генератору. Пока горит свет, враги просто ходят по дому, в темноте они идут прямо к вам."};
     Note(tips[kind]);
@@ -379,7 +373,7 @@ void NightEditor() {
     if (s >= 0 && EdSave()) {
         if (s == 0) Toast(good ? "Карта сохранена" : "Карта сохранена, но играть по ней пока нельзя", good ? TK_Success : TK_Warning, TC_Game);
         else if (!good) Toast(why, TK_Warning, TC_Game);
-        else { (LongMode(c.pvpMode) ? c.ntMap : c.pvpMap) = house::MP_Own + g_ed.slot; ConfigMarkDirty(); Toast(std::string("Выбрана: ") + p.name, TK_Success, TC_Game); }
+        else { c.ntMap = house::MP_Own + g_ed.slot; ConfigMarkDirty(); Toast(std::string("Выбрана: ") + p.name, TK_Success, TC_Game); }
     }
     SectionLabel("НАЗВАНИЕ И РАЗМЕР");
     if (TextRow("edn", "Название", &p.name, "Как назвать карту")) g_ed.dirty = true;
@@ -387,5 +381,5 @@ void NightEditor() {
     int w = p.w, h = p.h, f = p.f - 1; bool sized = IntSliderRow("edw", "Ширина", &w, 4, house::kMostW);      // every row is drawn, whichever changes
     sized |= IntSliderRow("edh", "Глубина", &h, 4, house::kMostH); sized |= SegRow("edf", "Этажи", &f, {"Один", "Два"}); if (sized) EdSize(w, h, f + 1);
     if (ChoiceRow("edl", "Оформление", &p.look, house::kLookNames, house::LK_Count)) g_ed.dirty = true;
-    Note("Карты лежат в ZenClient\\configs\\world, файлы house_1.txt … house_5.txt: ими можно делиться.");
+    Note("Карты лежат в ZenClient\\configs\\world, файлы house_1.txt … house_5.txt: ими можно делиться. Для режимов с Дедом карта выбирается во вкладке «Режимы».");
 }

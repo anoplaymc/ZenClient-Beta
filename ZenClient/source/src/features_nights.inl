@@ -87,6 +87,11 @@ bool Original(Il2CppObject* ec) {
     where = N::Places(); where.start = where.exit = where.engine = wr::me;
     std::vector<P3> v;
     for (int i = 0; i < 2; ++i) { pvp::AiOf(ec, pvp::foes[i]); for (Il2CppObject* t : Points(i)) { P3 p = wr::To(U::Pos(t)); V3 h; if (U::FloorAt(hs::To3(p), 2.f, h)) p = wr::To(h); if (p.y > 11 && p.y < 23.5f && world::Dist(p, wr::me) > 6 && std::none_of(v.begin(), v.end(), [&](P3 q) { return world::Dist(p, q) < 3.5f; })) v.push_back(p); } }
+    for (size_t i = 0, n = v.size(); i < n; ++i) for (int k = 0; k < 6; ++k) {       // and the floor around them
+        V3 h; const P3 q{v[i].x + (rand() % 121 - 60) * 0.1f, v[i].y, v[i].z + (rand() % 121 - 60) * 0.1f};
+        if (!U::FloorAt(hs::To3(q), 1.5f, h)) continue;
+        const P3 p = wr::To(h); if (std::fabs(p.y - v[i].y) < 1.5f && world::Dist(p, wr::me) > 6 && std::none_of(v.begin(), v.end(), [&](P3 z) { return world::Dist(p, z) < 2.5f; })) v.push_back(p);
+    }
     if (v.size() < 4) { LOG("nights: only %zu places in the house of the game", v.size()); return false; }
     float most = 1; for (P3 p : v) most = std::max(most, world::Dist(p, wr::me));
     size_t mid = 0; for (size_t i = 0; i < v.size(); ++i) if (std::fabs(world::Dist(v[i], wr::me) - 14) < std::fabs(world::Dist(v[mid], wr::me) - 14)) mid = i;
@@ -195,15 +200,16 @@ void Modes() {
     g_modeInvis = f && night.hidden; g_modeFreeze = f && night.stunT > 0;
     g_modeGod = f && !night.dead && (night.wards > 0 || night.safeT > 0 || night.stunT > 0);
 }
+const float gold[3] = {1.f, 0.78f, 0.36f}, green[3] = {0.4f, 1.f, 0.55f}, red[3] = {1.f, 0.35f, 0.25f};
+auto Body(const N::Thing& t) { return t.kind == N::TH_Soul ? hs::Put(house::SH_Soul, t.p, 5.f, gold) : t.kind == N::TH_Can ? hs::Put(house::SH_Can, t.p, 4.f, red) : hs::Put(N::kLoot[t.loot].shape, t.p); }
 void PutThings() {
-    static const float gold[3] = {1.f, 0.78f, 0.36f}, green[3] = {0.4f, 1.f, 0.55f}, red[3] = {1.f, 0.35f, 0.25f};
     hs::ClearThings(); bodies.clear();
-    for (auto& t : night.things) bodies[t.id] = t.kind == N::TH_Soul ? hs::Put(house::SH_Soul, t.p, 5.f, gold) : t.kind == N::TH_Can ? hs::Put(house::SH_Can, t.p, 4.f, red) : hs::Put(N::kLoot[t.loot].shape, t.p);
+    for (auto& t : night.things) bodies[t.id] = Body(t);
     bodies[-1] = hs::Put(house::SH_Gate, where.exit, 7.f, green);
     if (kind == N::K_Dawn) bodies[-2] = hs::Put(house::SH_Engine, where.engine, 6.f, gold);
 }
 void StartNight() {
-    night.Begin(R(), meta, Opt(), where);
+    night.Begin(R(), meta, Opt(), where, (uint32_t)GetTickCount64() * 2654435761u ^ ++salt);
     night.roam = !hs::Away();
     PutThings();
     wr::hist.Clear();
@@ -214,7 +220,7 @@ void StartNight() {
 }
 void EndNight() {
     R().cheated |= pvp::cheated;
-    last = N::EndNight(R(), meta, Opt(), night.won, night.banked, night.hurt);
+    last = N::EndNight(R(), meta, Opt(), night.won, kind == N::K_Curse ? std::max(0, night.got - night.rules.need) : night.banked, night.hurt);
     LOG("nights: over, won %d, souls %d, money %d, next state %d, helped %d", night.won, last.souls, last.money, R().state, R().cheated);
     stage = SG_Rest; hs::ClearThings(); bodies.clear();
     pvp::over = last.over; pvp::won = night.won; pvp::record = last.record;
@@ -302,8 +308,8 @@ void Tick(Il2CppObject* st, Il2CppObject* ec, Il2CppObject* pick, float dt, bool
                 in.foe[i] = {true, il2::At<bool>(ai, f.chasing), Of(i), f.ownReach + 1.0f};
             }
             for (auto& e : night.Step(in)) switch (e.what) {
-                case N::EV_Taken: if (auto b = bodies.find(e.i); b != bodies.end()) { hs::Take(b->second); bodies.erase(b); } break;
-                case N::EV_New: { static const float red[3] = {1.f, 0.35f, 0.25f}; for (auto& t : night.things) if (t.id == e.i) bodies[e.i] = hs::Put(house::SH_Can, t.p, 4.f, red); break; }
+                case N::EV_Taken: case N::EV_Gone: if (auto b = bodies.find(e.i); b != bodies.end()) { hs::Take(b->second); bodies.erase(b); } break;
+                case N::EV_New: for (auto& t : night.things) if (t.id == e.i) bodies[e.i] = Body(t); break;
                 case N::EV_Moved: break;                    // the bodies follow the things below
                 case N::EV_Ward: Warp(e.i, Far()); Tell("Оберег сработал"); break;
                 case N::EV_Open: Tell("Выход открыт"); break;

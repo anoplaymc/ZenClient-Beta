@@ -70,7 +70,7 @@ struct Rules {
 };
 Rules RulesOf(const Run& r, const Options& o);
 int Quota(int contract);
-inline constexpr int kContractDays = 3;
+inline constexpr int kContractDays = 3, kMostExtra = 10;            // extra souls that are paid for
 
 void Begin(Run& r, int kind, const Meta& m, const Options& o, uint32_t seed);
 int Count(const Run& r, const Meta& m, int boon);                   // with what the perks add
@@ -80,7 +80,7 @@ int LivesOf(const Meta& m, const Options& o);
 
 // The end of a night: rewards, the next state, deeds. Returns what to tell.
 struct Outcome { bool won = false; int souls = 0, money = 0; std::vector<int> deeds; bool record = false; bool over = false; bool paid = false; int quota = 0; };
-Outcome EndNight(Run& r, Meta& m, const Options& o, bool won, int loot, bool hurt);
+Outcome EndNight(Run& r, Meta& m, const Options& o, bool won, int loot, bool hurt);      // loot: Thief: money, Curse: souls above the need
 bool Pick(Run& r, const Meta& m, int slot);                         // one of the offers, or for money in the shop
 bool Reroll(Run& r, const Meta& m);
 bool Skip(Run& r);                                                  // on to the next night
@@ -95,7 +95,7 @@ enum ThingKind { TH_Soul, TH_Loot, TH_Can };
 struct LootDef { const char* name; int value, weight, shape; };
 extern const LootDef kLoot[];
 extern const int kLootCount;
-struct Thing { P3 p; int kind = 0, loot = 0; bool taken = false; int id = 0; };
+struct Thing { P3 p; int kind = 0, loot = 0; bool taken = false; int id = 0; float left = 0; };      // left: seconds until a soul goes to another place
 
 struct FoeIn { bool alive = false, chasing = false; P3 p; float reach = 2.5f; };
 struct Input {
@@ -103,15 +103,15 @@ struct Input {
     P3 me; bool dead = false, stun = false, dash = false, use = false, hiding = false;    // hiding: in a hiding place of the game itself; stun, dash: pressed now; use: held
     FoeIn foe[2];                                                   // Granny, Grandpa
 };
-enum Event { EV_Taken, EV_New, EV_Ward, EV_Stun, EV_StunOff, EV_Open, EV_LightOff, EV_LightOn, EV_Bank, EV_Won, EV_Lost, EV_Anger, EV_Foe, EV_Hour, EV_Moved };
+enum Event { EV_Taken, EV_New, EV_Ward, EV_Stun, EV_StunOff, EV_Open, EV_LightOff, EV_LightOn, EV_Bank, EV_Won, EV_Lost, EV_Anger, EV_Foe, EV_Hour, EV_Moved, EV_Gone };
 struct Happened { int what = 0, i = 0; };
 
-struct Places { P3 start, exit, engine; std::vector<P3> spots, hides; std::vector<float> dist; };   // dist: from the start, 0..1
+struct Places { P3 start, exit, engine; std::vector<P3> spots, hides; std::vector<float> dist, room; };   // dist: from the start, 0..1; room: how far from the spot the floor is free
 Places PlacesOf(const house::Plan& p, const house::Build& b, P3 at);
 
 class Night {
 public:
-    void Begin(const Run& r, const Meta& m, const Options& o, const Places& where);
+    void Begin(const Run& r, const Meta& m, const Options& o, const Places& where, uint32_t luck = 0);      // luck: the house is decided by the run, the places of the things by this
     std::vector<Happened> Step(const Input& in);
     void Died();                                                    // the player was caught
     void Back();                                                    // and stands at the start again
@@ -129,8 +129,9 @@ public:
     bool Near(P3 a, P3 b, float r) const;
 private:
     P3 Free();
+    void Soul(P3 me);                                               // one more, anywhere in the house
     house::Rng rng{1};
-    float canT = 0, huntT = 0, stillT = 0, chaseT = 0, roamT = 0; int next = 1, hour = 0, dashes = 0;
+    float canT = 0, soulT = 0, huntT = 0, stillT = 0, chaseT = 0, roamT = 0; int next = 1, hour = 0, dashes = 0;
 };
 
 // ------------------------------------------------------------------ what the interface sees

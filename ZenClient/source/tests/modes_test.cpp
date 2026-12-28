@@ -276,7 +276,8 @@ int main() {
     auto cell = [](world::P3 p) { return hs::now.plan.CellAt({p.x - hs::now.at.x, p.y - hs::now.at.y + 0.2f, p.z - hs::now.at.z}); };
     auto gather = [&] {       // from thing to thing, then to the exit
         for (int n = 0; n < 400 && nt::Fighting(); ++n) {
-            bool any = false;
+            bool any = false; for (auto& q : nt::night.things) if (!q.taken) CHECK(nt::bodies.count(q.id)); else CHECK(!nt::bodies.count(q.id));
+            if (nt::kind == nights::K_Curse && nt::night.open) { wr::me = nt::where.exit; Step(0.1f); continue; }
             for (auto t : std::vector<nights::Thing>(nt::night.things)) if (!t.taken && nt::Fighting()) { if (t.kind == nights::TH_Loot && nt::night.weight + nights::kLoot[t.loot].weight > nt::night.capacity) { wr::me = nt::where.exit; Step(0.1f); } wr::me = t.p; Step(0.1f); any = true; if (t.kind == nights::TH_Can) { wr::me = nt::where.engine; Step(0.1f); } }
             if (nt::kind != nights::K_Dawn && !any) { wr::me = nt::where.exit; g_keys['E'] = true; Step(1.5f); g_keys['E'] = false; } else Step(0.5f);
         }

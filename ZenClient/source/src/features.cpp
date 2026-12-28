@@ -1604,7 +1604,7 @@ void ActionGame(int act) {
 }
 
 void ActionNights(int act, int i) { PostMain([=] { nt::Do(act, i); }); }
-void ActionPvp(bool start) { PostMain([start] { if (start) pvp::Start(false); else pvp::Leave(); }); }
+void ActionPvp(bool start, int mode) { PostMain([start, mode] { if (start) pvp::Start(false, mode); else pvp::Leave(); }); }
 
 void ActionWorld(int act, float x, float y, float z, const std::string& name) { PostMain([=] { wr::Do(act, x, y, z, name); }); }
 void ActionRules(const std::vector<world::Rule>& r) { PostMain([r] { wr::brain.Set(r); g_autoMask = 0; }); }
