@@ -5,7 +5,7 @@ void Card(ImDrawList* dl, ImVec2 p, ImVec2 b, float hv = 0.f, bool active = fals
     dl->AddRectFilled(p, b, A(CardCol(hv)), CardR(r - 11));
     dl->AddRect(p, b, A(active ? Accent(0.6f) : Edge()), CardR(r - 11));
 }
-void Note(const char* t, bool accent = false) {
+void Note(const char* t, bool accent) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float w = ImGui::GetContentRegionAvail().x;
     ImVec2 p = ImGui::GetCursorScreenPos();
@@ -876,7 +876,7 @@ void BindRow(int act) {
 void TabKeys() {
     const int was = g_bindCapture;
     const bool click = ImGui::IsMouseClicked(0);
-    static const std::pair<int, const char*> groups[] = {{BA_Restart, "ЗАБЕГ (ESC-МЕНЮ ИГРЫ)"}, {BA_God, "ИГРОК И МИР"}, {BA_FullBright, "ЭКРАН"}, {BA_Rewind, "ВРЕМЯ И МЕТКИ"}, {BA_StepNext, "МАРШРУТ И МОМЕНТЫ"}, {BA_Navi, "НАВИГАТОР, ПОБЕГ И ПРИЗРАК"}, {BA_Slot1, "БЫСТРЫЕ ПРЕДМЕТЫ"}, {BA_Count, ""}};
+    static const std::pair<int, const char*> groups[] = {{BA_Restart, "ЗАБЕГ (ESC-МЕНЮ ИГРЫ)"}, {BA_God, "ИГРОК И МИР"}, {BA_FullBright, "ЭКРАН"}, {BA_Rewind, "ВРЕМЯ И МЕТКИ"}, {BA_StepNext, "МАРШРУТ И МОМЕНТЫ"}, {BA_Navi, "НАВИГАТОР, ПОБЕГ И ПРИЗРАК"}, {BA_Native, "ВИД МЕНЮ"}, {BA_NightStun, "ДОЛГИЕ РЕЖИМЫ"}, {BA_Slot1, "БЫСТРЫЕ ПРЕДМЕТЫ"}, {BA_Count, ""}};
     for (int g = 0; g + 1 < (int)std::size(groups); ++g) {
         SectionLabel(groups[g].second);
         for (int i = groups[g].first; i < groups[g + 1].first; ++i) BindRow(i);
@@ -912,11 +912,12 @@ void AssignKey(int vk) {
 void HudToggle();
 void RunBind(int act, int vk) {
     const BindInfo& bi = kBinds[act];
-    if (act == BA_Rewind) return;                       // held: the game side watches the key itself
+    if (act == BA_Rewind || (act >= BA_NightStun && act <= BA_NightLeave)) return;                       // held: the game side watches the key itself
     if (act == BA_StepNext || act == BA_StepBack) { ActionGuide(act == BA_StepNext ? GA_Next : GA_Prev); return; }
     if (act == BA_MomentSave || act == BA_MomentLoad) { ActionGuide(act == BA_MomentSave ? GA_MomentSave : GA_MomentLoad, g_cfg.momentSlot); return; }
     if (act == BA_HideWay || act == BA_GhostStart) { ActionNav(act == BA_HideWay ? NA_Hide : NA_GhostNear); return; }
     if (act == BA_Widgets) { HudToggle(); return; }
+    if (act == BA_Native) { ActionUiNative(); return; }
     if (act == BA_Timer) { bool& on = g_cfg.wid[WG_Timer].on; on = !on; ConfigMarkDirty(); if (g_cfg.bindToast) Toast(std::string(bi.name) + (on ? ": включено" : ": выключено"), on ? TK_Success : TK_Info, TC_Game); return; }
     if (act >= BA_Slot1 && act < BA_Slot1 + kSlots) {
         int item = guide::ItemOfKey(g_cfg.slotItem[act - BA_Slot1]);
@@ -927,7 +928,7 @@ void RunBind(int act, int vk) {
     if (!bi.flag) {
         if (g_cfg.bindConfirm && act != BA_Pause && !(g_bindSure == act && g_time - g_bindSureT < 2.5f)) {
             g_bindSure = act; g_bindSureT = g_time;
-            Toast(std::string(bi.name) + ": нажмите " + KeyName(vk) + " ещё раз", TK_Warning, TC_Game);
+            Toast(std::string(bi.name) + ": нажмите " + (vk ? KeyName(vk) : std::string("кнопку")) + " ещё раз", TK_Warning, TC_Game);
             return;
         }
         g_bindSure = -1;

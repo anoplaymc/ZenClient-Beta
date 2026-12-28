@@ -2,6 +2,8 @@
 #include "ui.hpp"
 #include "state.hpp"
 #include "features.hpp"
+#include "nights.hpp"
+#include <functional>
 #include "version.hpp"
 #include "log.hpp"
 #include "blur.hpp"
@@ -19,6 +21,7 @@
 #include <thread>
 #include <mutex>
 #include <deque>
+#include <utility>
 #include <commdlg.h>
 #include <shellapi.h>
 
@@ -174,10 +177,30 @@ void TextWrapped(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const char* t, fl
 float WrappedHeight(ImFont* f, const char* t, float w) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, w, t).y; }
 
 // ------------------------------------------------------------------ icons (vector)
-enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM, IC_NAVI, IC_EXIT, IC_GHOST, IC_HUD, IC_HIDE };
+enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM, IC_NAVI, IC_EXIT, IC_GHOST, IC_HUD, IC_HIDE, IC_PLAY, IC_STAR, IC_HEART, IC_POWER, IC_CART };
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     float th = 1.6f * S;
     switch (ic) {
+    case IC_PLAY: dl->AddTriangleFilled(ImVec2(c.x - r * 0.6f, c.y - r * 0.85f), ImVec2(c.x + r * 0.95f, c.y), ImVec2(c.x - r * 0.6f, c.y + r * 0.85f), col); break;
+    case IC_STAR: {
+        for (int i = 0; i < 10; ++i) { float an = -IM_PI * 0.5f + i * IM_PI / 5, k = i & 1 ? r * 0.45f : r; dl->PathLineTo(ImVec2(c.x + std::cos(an) * k, c.y + std::sin(an) * k)); }
+        dl->PathFillConcave(col);
+        break;
+    }
+    case IC_HEART:
+        for (int i = 0; i < 28; ++i) { float t = i * IM_PI * 2 / 28, sn = std::sin(t); dl->PathLineTo(ImVec2(c.x + r * sn * sn * sn, c.y - r / 16 * (13 * std::cos(t) - 5 * std::cos(2 * t) - 2 * std::cos(3 * t) - std::cos(4 * t)))); }
+        dl->PathFillConcave(col);
+        break;
+    case IC_POWER:
+        dl->PathArcTo(c, r * 0.85f, -IM_PI * 0.28f, IM_PI * 1.28f, 24); dl->PathStroke(col, 0, th);
+        dl->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y - r * 0.1f), col, th);
+        break;
+    case IC_CART:
+        dl->PathLineTo(ImVec2(c.x - r, c.y - r * 0.75f)); dl->PathLineTo(ImVec2(c.x - r * 0.65f, c.y - r * 0.75f)); dl->PathLineTo(ImVec2(c.x - r * 0.35f, c.y + r * 0.35f));
+        dl->PathLineTo(ImVec2(c.x + r * 0.75f, c.y + r * 0.35f)); dl->PathLineTo(ImVec2(c.x + r, c.y - r * 0.4f)); dl->PathLineTo(ImVec2(c.x - r * 0.55f, c.y - r * 0.4f));
+        dl->PathStroke(col, 0, th);
+        dl->AddCircleFilled(ImVec2(c.x - r * 0.2f, c.y + r * 0.78f), r * 0.17f, col, 10); dl->AddCircleFilled(ImVec2(c.x + r * 0.6f, c.y + r * 0.78f), r * 0.17f, col, 10);
+        break;
     case IC_EYE: {
         dl->PathArcTo(ImVec2(c.x, c.y + r * 0.9f), r * 1.25f, -IM_PI * 0.78f, -IM_PI * 0.22f, 16);
         dl->PathArcTo(ImVec2(c.x, c.y - r * 0.9f), r * 1.25f, IM_PI * 0.22f, IM_PI * 0.78f, 16);
@@ -802,6 +825,16 @@ void DrawToasts(ImDrawList* dl, ImVec2 disp) {
     g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(), [](const ToastItem& t) { return t.t >= t.life; }), g_toasts.end());
 }
 
+// Icons a button of the custom menu can have.
+const char* const kLookIconNames[] = {"Нет", "Играть", "Звезда", "Сердце", "Питание", "Корзина", "Настройки", "Дом", "Игрок", "Монеты", "Молния", "Часы", "График", "Карта", "Цель", "Клавиши", "Палитра", "Папка", "Колокол", "Флаг", "Призрак", "Коробка", "Выход", "Глаз", "Поиск", "Инфо"};
+const Icon kLookIcons[] = {IC_INFO, IC_PLAY, IC_STAR, IC_HEART, IC_POWER, IC_CART, IC_GEAR, IC_HOME, IC_USER, IC_COIN, IC_BOLT, IC_CLOCK, IC_CHART, IC_MAP, IC_TARGET, IC_KEYS, IC_PALETTE, IC_FOLDER, IC_BELL, IC_FLAG, IC_GHOST, IC_BOX, IC_EXIT, IC_EYE, IC_FIND, IC_INFO};
+const int kLookIconCount = (int)std::size(kLookIcons);
+static_assert(std::size(kLookIcons) == std::size(kLookIconNames));
+bool Confirming(const std::string& id);
+bool ConfirmClick(const std::string& id);
+void Note(const char* t, bool accent = false);
+void BindRow(int act);
+
 #include "ui_custom.inl"
 
 // Card with a title and a value switched by < > buttons.
@@ -819,7 +852,29 @@ bool ChoiceRow(const char* id, const char* title, int* v, const char* const* nam
     if (Button("prev", "<", ImVec2(bw, h - 12 * S), false)) { *v = (*v - 1 + n) % n; changed = true; }
     ImGui::SetCursorScreenPos(ImVec2(x1, p.y + 6 * S));
     if (Button("next", ">", ImVec2(bw, h - 12 * S), false)) { *v = (*v + 1) % n; changed = true; }
+    bool overVal = false;
+    if (n > 6) {                    // many choices: a click on the value opens them as a list
+        ImGui::SetCursorScreenPos(ImVec2(x1 - vw, p.y + 6 * S));
+        if (ImGui::InvisibleButton("val", ImVec2(vw, h - 12 * S))) ImGui::OpenPopup("list");
+        overVal = ImGui::IsItemHovered();
+        const ImVec2 disp = ImGui::GetIO().DisplaySize;
+        const float lw = 300 * S, lh = std::min(420 * S, disp.y * 0.7f);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(lw, 0), ImVec2(lw, lh));
+        ImGui::SetNextWindowPos(ImVec2(std::clamp(x1 + bw - lw, 8 * S, std::max(8 * S, disp.x - lw - 8 * S)), std::clamp(p.y + h, 8 * S, std::max(8 * S, disp.y - lh - 8 * S))), ImGuiCond_Appearing);
+        PopupStyleBegin();
+        if (ImGui::BeginPopup("list")) {
+            for (int i = 0; i < n; ++i) {
+                ImGui::PushID(i);
+                if (Button("it", names[i], ImVec2(ImGui::GetContentRegionAvail().x, 32 * S), i == *v, F_Body)) { *v = i; changed = true; ImGui::CloseCurrentPopup(); }
+                if (i == *v && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.4f);
+                ImGui::PopID();
+            }
+            ImGui::EndPopup();
+        }
+        PopupStyleEnd();
+    }
     ImGui::PopID();
+    if (overVal) dl->AddRectFilled(ImVec2(x1 - vw + 2 * S, p.y + 8 * S), ImVec2(x1 - 2 * S, p.y + h - 8 * S), A(Accent(0.12f)), 8 * S);
     const char* val = names[std::clamp(*v, 0, n - 1)];
     ImFont* vf = TextSize(F_Semi, val).x < vw - 4 * S ? F_Semi : F_Small;
     ImVec2 vs = TextSize(vf, val);
@@ -842,7 +897,7 @@ const TabDef kTabs[] = {
     {"Конфиги", "Сохранение, сравнение, импорт и экспорт", IC_FOLDER},
     {"Уведомления", "Вид, цвета, категории и история", IC_BELL},
     {"Кейбинды", "Действия и функции на клавишах", IC_KEYS},
-    {"Режимы", "Дуэли, волны, выживание и другие режимы", IC_TARGET},
+    {"Режимы", "Долгие забеги, свои дома, дуэли и выживание", IC_TARGET},
     {"Предметы", "Любой предмет сразу в руки", IC_BOX},
     {"Главная", "Состояние игры, быстрые функции и разделы", IC_HOME},
     {"Карта", "Рисуется сама, а клик переносит на место", IC_MAP},
@@ -860,6 +915,8 @@ const TabDef kTabs[] = {
     {"Студия HUD", "Компас, мини-карта и другие виджеты в любом месте экрана", IC_HUD},
 };
 const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16, kTabFind = kTabFindId, kTabRoute = kTabRouteId, kTabTrain = 19, kTabOver = 20, kTabNavi = kTabNaviId, kTabEscape = kTabEscapeId, kTabGhost = kTabGhostId, kTabHud = kTabHudId;
+const char* TabTitle(int i) { return kTabs[std::clamp(i, 0, kTabCount - 1)].name; }
+int TabTotal() { return kTabCount; }
 // The groups of the first row. A tab can be moved to another one.
 const int kGroupCount = 5;
 const struct { const char* name; Icon icon; } kGroups[kGroupCount] = {{"Главная", IC_HOME}, {"Игра", IC_TARGET}, {"Прохождение", IC_ROUTE}, {"Экран", IC_EYE}, {"Настройки", IC_GEAR}};
@@ -1135,6 +1192,7 @@ void TabClient() {
 #include "ui_nav.inl"
 #include "ui_hud.inl"
 #include "ui_timer.inl"
+#include "ui_nights.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1585,7 +1643,7 @@ bool UiPauseActive() {
     return pause && !g_open && !g_disclaimerOpen;
 }
 
-bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabTime || g_cfg.tab == kTabRoute || g_cfg.tab == kTabTrain || g_cfg.tab >= kTabOver); }
+bool UiCapturingKey() { return g_bindCapture >= 0 && g_open && (g_cfg.tab == kTabKeys || g_cfg.tab == kTabPvp || g_cfg.tab == kTabTime || g_cfg.tab == kTabRoute || g_cfg.tab == kTabTrain || g_cfg.tab >= kTabOver); }
 void UiCancelKey() { g_bindCapture = -1; }
 bool UiKeyUsed(int vk) { return BindOwner(vk) >= 0; }
 void UiKeyDown(int vk) {
@@ -1641,6 +1699,7 @@ void UiFrame(float dt) {
     DrawDisclaimer(disp);
     DrawWatermark(ImGui::GetForegroundDrawList(), disp);
     DrawPvp(ImGui::GetBackgroundDrawList(), disp);
+    DrawNights(ImGui::GetBackgroundDrawList(), disp);
     DrawWorld(ImGui::GetBackgroundDrawList(), disp);
     DrawDanger(ImGui::GetBackgroundDrawList(), disp);
     DrawNav(ImGui::GetBackgroundDrawList(), disp);

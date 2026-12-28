@@ -1,7 +1,7 @@
 // Rules of the game modes and the items without the game: the real features_pvp.inl and features_items.inl run against a small imitation of the level.
 // The imitation follows what the game's methods do (death, new day, return of the enemies); it says nothing about
 // how the real level behaves.
-//   g++ -O1 -std=c++20 -DNOMINMAX -DUNICODE -Isrc -static tests/modes_test.cpp src/state.cpp src/log.cpp -luser32 -o modes_test.exe
+//   g++ -O1 -std=c++20 -DNOMINMAX -DUNICODE -Isrc -static tests/modes_test.cpp src/state.cpp src/log.cpp src/nights.cpp src/house.cpp src/world.cpp -luser32 -lole32 -lshell32 -lcomdlg32 -o modes_test.exe
 #include "../src/il2cpp.hpp"
 #include "../src/unity.hpp"
 #include "../src/state.hpp"
@@ -15,6 +15,9 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <cstddef>
+#include <unordered_map>
+#include "nights.hpp"
 using U::V3;
 
 // ---------------------------------------------------------------- the runtime
@@ -36,13 +39,21 @@ void* Class(const char*, const char*, const char* n) { return (void*)Keep(n); }
 int FieldOffset(void*, const char* n) { return Off(n); }
 const MethodInfo* Method(void* k, const char* n, int) { static std::map<std::string, MethodInfo> m; std::string key = std::string((const char*)k) + "." + n; MethodInfo& i = m[key]; i.name = Keep(key); return &i; }
 void* Fn(void* k, const char* n, int argc) { return (void*)Keep(std::string((const char*)k) + "." + n + "/" + std::to_string(argc)); }
-Il2CppObject* Invoke(const MethodInfo* m, void* o, void** args, bool* ok) { g_args = args; if (ok) *ok = true; ++g_calls[m->name]; if (g_invoke) g_invoke(m->name, Of(o)); return nullptr; }
+extern Obj* g_material; Obj* g_material = nullptr;
+Il2CppObject* Invoke(const MethodInfo* m, void* o, void** args, bool* ok) { g_args = args; if (ok) *ok = true; ++g_calls[m->name]; if (strstr(m->name, "get_sharedMaterial")) return Raw(g_material); if (g_invoke) g_invoke(m->name, Of(o)); return nullptr; }
 void* Unbox(Il2CppObject* o) { return o; }
 uint32_t GcNew(Il2CppObject* o) { g_handles.push_back(o); return (uint32_t)g_handles.size() - 1; }
 Il2CppObject* GcGet(uint32_t h) { return g_handles[h]; }
 void GcFree(uint32_t h) { if (h) g_handles[h] = nullptr; }
 Il2CppString* Str(const char* s) { static std::vector<char> b; size_t n = strlen(s); b.assign(sizeof(Il2CppString) + n * 2, 0); auto* r = reinterpret_cast<Il2CppString*>(b.data()); r->length = (int)n; for (size_t i = 0; i < n; ++i) r->chars[i] = (unsigned char)s[i]; return r; }
-void* ResolveICall(const char*) { return nullptr; }
+void LightRange(Il2CppObject*, float) {}
+void* ResolveICall(const char* n) { return strstr(n, "Light::set_range") ? (void*)&LightRange : nullptr; }
+bool HasArrays() { return true; }
+Il2CppArray* ArrayNew(void*, size_t n) { static std::vector<uint64_t> keep[4]; static int k = 0; auto& b = keep[k++ % 4]; b.assign((sizeof(Il2CppArray) + n * 12) / 8 + 2, 0); auto* a = reinterpret_cast<Il2CppArray*>(b.data()); a->max_length = n; return a; }
+Il2CppObject* TypeObject(void* k) { return (Il2CppObject*)k; }
+const char* ObjClassName(Il2CppObject* o) { return *(const char**)o; }
+int g_made = 0;
+Il2CppObject* New(void* k) { Obj* o = new Obj; o->name = (const char*)k; ++g_made; return Raw(o); }
 }
 struct Arr { Il2CppArray* a; std::vector<char> b; Arr(const std::vector<Obj*>& v) : b(sizeof(Il2CppArray) + v.size() * 8) { a = reinterpret_cast<Il2CppArray*>(b.data()); a->max_length = v.size(); for (size_t i = 0; i < v.size(); ++i) a->items[i] = v[i]; } };
 static Il2CppArray* Array(const std::vector<Obj*>& v) { static Arr keep[8] = {Arr({}), Arr({}), Arr({}), Arr({}), Arr({}), Arr({}), Arr({}), Arr({})}; static int n = 0; Arr& k = keep[n++ % 8]; k = Arr(v); k.a = reinterpret_cast<Il2CppArray*>(k.b.data()); return k.a; }
@@ -65,7 +76,18 @@ bool ActiveInHierarchy(Il2CppObject* o) { return o && Of(o)->active; }
 void SetActive(Il2CppObject* o, bool on) { if (o) Of(o)->active = on; }
 void SetTextOf(Il2CppObject* o, const char* s) { Of(o)->name = s; }
 Il2CppArray* ComponentsIn(Il2CppObject* go, void* k, bool, bool) { std::vector<Obj*> v; if (go) for (Obj* p : Of(go)->parts) if (p->name == (const char*)k) v.push_back(p); return Array(v); }
+Classes C;
+static Obj g_mat;
+void SetPos(Il2CppObject* o, V3 p) { if (o) (Of(o)->go ? Of(o)->go : Of(o))->pos = p; }
+Il2CppObject* AnyTransform(Il2CppObject* o) { return il2::Alive(o) ? o : nullptr; }
+bool Enabled(Il2CppObject*) { return true; }
+static int g_warps = 0;
+void AgentWarp(Il2CppObject* o, V3 p) { SetPos(o, p); ++g_warps; }
+bool HasFloor() { return true; }
+static bool g_noFloor = false;
+bool FloorAt(V3 p, float, V3& h) { h = p; return !g_noFloor; }
 Il2CppArray* FindObjectsOfType(void* k) {
+    if (k == C.Renderer) { static Obj r; return Array({&r}); }
     std::string n = (const char*)k; if (!L) return Array({});
     if (n == "PlayerStatus") return Array({&L->ps});
     if (n == "RatEnemy") return Array({&L->rat});
@@ -94,7 +116,27 @@ std::vector<NpcClass> g_npcClasses;
 bool Key(int vk) { return g_keys[vk]; }
 bool GameFocused() { return true; }
 namespace pz { bool shown = false, leaving = false; int lastFrame = 0; uint32_t selfH = 0; std::vector<std::function<void()>> after; int done = -1; void Do(int a) { done = a; } }
-namespace fb { void (*destroy)(Il2CppObject*, float) = nullptr; }
+bool g_modeGod = false, g_modeInvis = false, g_modeFreeze = false; float g_modeSpeed = 1.f;
+bool Helped() { return g_cfg.god || g_cfg.invisible || g_cfg.freezeEnemies || g_cfg.fly || g_cfg.noclip || g_cfg.speed || g_cfg.timeOn || g_autoMask; }
+struct Color { float r, g, b, a; }; struct Quat { float x, y, z, w; };
+int g_gone = 0;
+namespace fb {
+void Destroy(Il2CppObject* o, float) { ++g_gone; Of(o)->alive = nullptr; }
+void (*destroy)(Il2CppObject*, float) = nullptr;
+void CreateGo(Il2CppObject* o, Il2CppString*) { Of(o)->pos = V3{0, 0, 0}; } void (*createGo)(Il2CppObject*, Il2CppString*) = &CreateGo;
+Il2CppObject* AddComp(Il2CppObject* go, Il2CppObject* k) { Obj* c = new Obj; c->name = (const char*)k; c->go = Of(go); Of(go)->parts.push_back(c); return Raw(c); } Il2CppObject* (*addComp)(Il2CppObject*, Il2CppObject*) = &AddComp;
+void L1(Il2CppObject*, int) {} void L2(Il2CppObject*, float) {} void L3(Il2CppObject*, Color*) {} void L4(Il2CppObject*, Quat*) {} void E1(int) {} void E2(Color*) {} void E3(float) {} bool E4() { return false; } void E5(bool) {}
+void (*lightType)(Il2CppObject*, int) = &L1, (*lightShadows)(Il2CppObject*, int) = &L1, (*lightRenderMode)(Il2CppObject*, int) = &L1, (*lightCulling)(Il2CppObject*, int) = &L1; void (*lightIntensity)(Il2CppObject*, float) = &L2;
+void (*lightColor)(Il2CppObject*, Color*) = &L3; void (*trSetRot)(Il2CppObject*, Quat*) = &L4; void (*setAmbMode)(int) = &E1; void (*setAmb)(Color*) = &E2; void (*setAmbInt)(float) = &E3; bool (*getFog)() = &E4; void (*setFog)(bool) = &E5;
+void* kLight = (void*)"Light"; bool ok = true;
+}
+namespace wr {
+world::P3 me{1, 12, 1}; float yaw = 0; bool away = false; int floorRev = 0, places = 0;
+struct { void Clear() {} } hist; struct { void Jumped() {} } runs;
+world::P3 To(V3 v) { return {v.x, v.y, v.z}; }
+bool Control() { return L && !F<bool>(&L->ps, "Killed") && !F<bool>(&L->ps, "IsJumpscared"); }
+void Place(world::P3 p) { me = p; ++places; }
+}
 
 // the originals the detours call
 int PrefReal1(Il2CppString*, const MethodInfo*) { return 77; }
@@ -124,6 +166,8 @@ template <typename T> bool Hook(void* target, void*, T** orig) {
 }
 #include "../src/modes.hpp"
 #include "../src/features_pvp.inl"
+#include "../src/features_house.inl"
+#include "../src/features_nights.inl"
 #include "../src/items.hpp"
 namespace ti { static int cheats = 0; void Cheat() { ++cheats; } }        // the timer has its own test
 #include "../src/features_items.inl"
@@ -147,6 +191,13 @@ Level* NewLevel() {
     }
     put(l->ai[1], "Shotgun", &l->gun); l->gun.active = false;
     Obj* an = new Obj; an->name = "Animation"; l->hand.parts = {an};
+    for (int i = 0; i < 2; ++i) {       // patrol points, places of return
+        put(l->ai[i], "Agent", new Obj); F<Obj*>(&l->ai[i], "Agent")->go = &l->go[i];
+        F<float>(&l->ai[i], "Walk_Speed") = 4; F<float>(&l->ai[i], "Run_Speed") = 8;
+        auto* list = new uint64_t[8]{}; list[0] = (uint64_t)"List`1"; std::vector<Obj*> v; for (int k = 0; k < 12; ++k) { v.push_back(new Obj); v[k]->pos = V3{20.f + k * 6, 12.f + (k % 2) * 7, 5.f + i * 9}; }
+        Arr* a = new Arr(v); a->a = reinterpret_cast<Il2CppArray*>(a->b.data()); list[2] = (uint64_t)a->a; list[3] = 12; F<uint64_t*>(&l->ai[i], "Waypoints") = list;
+        for (int k = 0; k < 4; ++k) put(l->ec, (std::string("Pos") + char('1' + k) + (i ? "Grandpa" : "Granny")).c_str(), new Obj);
+    }
     l->player.pos = V3{9, 0, 9};
     return l;
 }
@@ -192,6 +243,7 @@ const PvpSnap& S() { return g_snap.pvp; }
 
 int main() {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
+    U::C.GameObject = il2::Class("", "", "GameObject"); U::C.Renderer = il2::Class("", "", "Renderer");
     k_MainMenu = il2::Class("", "", "MainMenu"); k_PlayerStatus = il2::Class("", "", "PlayerStatus");
     off_killed = Off("Killed"); off_curDay = Off("CurrentDay");
     g_npcClasses = {{il2::Class("", "", "AI_Granny"), "", 0}, {il2::Class("", "", "AI_Grandpa"), "", 1}, {il2::Class("", "", "RatEnemy"), "", 5}};
@@ -203,7 +255,7 @@ int main() {
     };
     CHECK(Pref("Grandpa") == 77 && Pref("Diff") == 77);                 // nothing is replaced outside the modes
 
-    for (int m = 0; m < GM_Count; ++m) {        // what every mode has to do
+    for (int m = 0; m < GM_Curse; ++m) {        // what every mode has to do
         g_cfg = Config(); Play(m);
         CHECK(S().fight && S().mode == m && pvp::dayReady);
         CHECK(Pref("Diff") == 1 && Pref("Granny") == kGameModes[m].granny && Pref("Grandpa") == (kGameModes[m].gun ? 2 : 1) && Pref("Dark") == (m == GM_Fog ? 1 : 77) && Pref("Coins") == 77);
@@ -215,6 +267,62 @@ int main() {
         g_cfg.god = true; Shoot(); CHECK(!F<bool>(&L->ps, "Killed")); g_cfg.god = false;
         g_scene = 0; CHECK(Pref("Diff") == 77); g_scene = 1;                // the main menu reads the real settings
     }
+
+    // ---- the long modes
+    { wchar_t tmp2[MAX_PATH]; GetTempPathW(MAX_PATH, tmp2); g_baseDir.clear(); for (wchar_t* c = tmp2; *c; ++c) g_baseDir += (char)*c; g_baseDir += "zc_modes_test\\"; CreateDirectoryA(g_baseDir.c_str(), nullptr); DeleteFileA(nights::Path().c_str()); }
+    il2::g_material = &U::g_mat; U::g_mat.name = "TexturesCom_WoodPlanksFloors0026_1_seamless_S2"; fb::destroy = &fb::Destroy; nt::Init(); hs::Init(); CHECK(hs::usable);
+    auto tap = [](int vk) { g_keys[vk] = true; Step(0.1f); g_keys[vk] = false; Step(0.1f); };
+    auto view = []() -> const nights::View& { return nights::g_nights.v; };
+    auto cell = [](world::P3 p) { return hs::now.plan.CellAt({p.x - hs::now.at.x, p.y - hs::now.at.y + 0.2f, p.z - hs::now.at.z}); };
+    auto gather = [&] {       // from thing to thing, then to the exit
+        for (int n = 0; n < 400 && nt::Fighting(); ++n) {
+            bool any = false;
+            for (auto t : std::vector<nights::Thing>(nt::night.things)) if (!t.taken && nt::Fighting()) { if (t.kind == nights::TH_Loot && nt::night.weight + nights::kLoot[t.loot].weight > nt::night.capacity) { wr::me = nt::where.exit; Step(0.1f); } wr::me = t.p; Step(0.1f); any = true; if (t.kind == nights::TH_Can) { wr::me = nt::where.engine; Step(0.1f); } }
+            if (nt::kind != nights::K_Dawn && !any) { wr::me = nt::where.exit; g_keys['E'] = true; Step(1.5f); g_keys['E'] = false; } else Step(0.5f);
+        }
+    };
+    for (int m = GM_Curse; m < GM_Count; ++m) for (int map : {(int)house::MP_Any, (int)house::MP_Granny}) {
+        g_cfg = Config(); g_cfg.ntMap = map; nt::Do(nights::NT_Drop, m - GM_Curse); const int made = il2::g_made; const bool own = map != house::MP_Granny; g_gone = 0;
+        Play(m); Step(0.5f);
+        CHECK(view().on && view().fight && nt::stage == nt::SG_Night && hs::Away() == own && wr::away == own && nt::night.things.size() + (m == GM_Dawn) >= 1);
+        CHECK(!L->go[0].active && !L->go[1].active && Pref("Grandpa") == 1 && Pref("Granny") == 1 && !L->hand.active);
+        if (own) {
+            CHECK(cell(wr::me) == hs::now.plan.start); CHECK(il2::g_made > made + 20);
+            for (int i = 0; i < 2; ++i) for (auto* p : nt::Points(i)) CHECK(cell(wr::To(Of(p)->pos)) >= 0);
+            wr::me = {hs::now.at.x - 50, 0, 0}; Step(1); CHECK(cell(wr::me) == hs::now.plan.start);          // fell out of the house
+        }
+        Step(nt::night.rules.granny + 1); CHECK(L->go[0].active && (!own || cell(wr::To(L->go[0].pos)) >= 0) && nt::Level() >= 1 && view().foeOn[0]);
+        // stun, a caught player, a new morning
+        nt::night.stuns = 1; tap('Q'); CHECK(g_modeFreeze && g_modeGod); Step(4.5f); CHECK(!g_modeFreeze && !g_modeGod);
+        nt::night.wards = 1; Step(0.1f); CHECK(F<float>(&L->ai[0], "DistanceJumpscare") < 0 && g_modeGod); F<bool>(&L->ai[0], "IsChasing") = true; L->go[0].pos = V3{wr::me.x + 1, wr::me.y, wr::me.z}; int warps = U::g_warps; Step(0.1f); CHECK(nt::night.wards == 0 && U::g_warps == warps + 1 && !F<bool>(&L->ai[0], "IsChasing"));
+        Step(3); CHECK(F<float>(&L->ai[0], "DistanceJumpscare") > 1);
+        if (m != GM_Thief) {
+            const int lives = nt::R().lives; Caught(); CHECK(nt::R().lives == lives - 1 && nt::night.dead && L->go[0].active); Step(4); CHECK(nt::Fighting() && !nt::night.dead && (!own || cell(wr::me) == hs::now.plan.start) && !S().over);
+        }
+        if (m == GM_Dawn) nt::night.clock = nt::night.rules.length - 30;
+        const world::P3 old = hs::now.at; gather();
+        CHECK(nt::stage == nt::SG_Rest && nt::last.won && nt::last.souls > 0 && !L->go[0].active && !L->go[1].active && g_modeSpeed == 1.f && !S().over);
+        CHECK(nt::R().state == (m == GM_Thief ? nights::ST_Shop : nights::ST_Pick));
+        if (m == GM_Thief) { CHECK(nt::last.money > 0); tap(VK_RETURN); } else tap('1');
+        Step(1); CHECK(nt::Fighting() && nt::R().night == 2); if (own) CHECK(hs::now.at.z != old.z && cell(wr::me) == hs::now.plan.start && g_gone > 20);
+        { nights::Meta mt; nights::Run rr[nights::K_Count]; std::string txt; CHECK(ReadFileU8(nights::Path(), txt) && nights::Parse(txt, mt, rr) && rr[m - GM_Curse].Live() && rr[m - GM_Curse].night == 2 && mt.souls == nt::meta.souls); }
+        // the game is left and the run goes on
+        const int night = nt::R().night; Play(m); Step(0.5f); CHECK(nt::Fighting() && nt::R().night == night);
+        if (m != GM_Thief) { while (nt::R().lives > 1) { Caught(); Step(4.2f); } Caught(); CHECK(S().over && nt::R().state == nights::ST_Over && nt::last.over); Step(4); CHECK(!nt::Fighting()); }
+        else { for (int n = 0; n < 8 && !S().over; ++n) { Caught(); Step(4.5f); if (!S().over) { CHECK(nt::stage == nt::SG_Rest && nt::R().state == nights::ST_Shop); tap(VK_RETURN); Step(0.5f); } } CHECK(S().over); }
+        pz::done = -1; tap(VK_RETURN); CHECK(pz::done == BA_Restart && pvp::phase == pvp::PH_Loading);
+        { Level* was = L; L = NewLevel(); was->ps.alive = nullptr; Step(0.1f); pvp::DayStarted(Raw(&L->days)); Step(0.5f); CHECK(nt::Fighting() && nt::R().night == 1); }
+        pvp::Off("test"); CHECK(!g_modeGod && !g_modeInvis && !g_modeFreeze && g_modeSpeed == 1.f && !hs::Away() && !wr::away && !view().on);
+    }
+    // the help of the client: no souls; no floor for the enemies: the house of the game
+    g_cfg = Config(); nt::Do(nights::NT_Drop, 0); Play(GM_Curse); Step(0.5f); { const int souls = nt::meta.souls; g_cfg.god = true; Step(0.1f); g_cfg.god = false; gather(); CHECK(nt::last.won && nt::meta.souls == souls && nt::R().cheated); }
+    nt::Do(nights::NT_Drop, 0); CHECK(!nt::R().Live()); U::g_noFloor = true; Play(GM_Curse); U::g_noFloor = false; Step(0.5f); CHECK(nt::Fighting() && !hs::Away() && nt::R().map == house::MP_Granny);
+    // a map that is not drawn yet
+    nt::Do(nights::NT_Drop, 0); g_cfg.ntMap = house::MP_Own + 3; Play(GM_Curse); Step(0.5f); CHECK(nt::Fighting() && !hs::Away());
+    nt::meta.souls = 60; nt::Do(nights::NT_Perk, nights::P_Life); CHECK(nt::meta.souls == 0 && nt::meta.perk[nights::P_Life] == 1); nt::Do(nights::NT_Perk, nights::P_Life); CHECK(nt::meta.perk[nights::P_Life] == 1); nt::Do(nights::NT_Perk, 99); nt::Do(nights::NT_Drop, 99);
+    // another mode in a house of its own
+    g_cfg = Config(); g_cfg.pvpMap = house::MP_Manor; Play(GM_Duel); Step(1); CHECK(hs::Away() && cell(wr::me) == hs::now.plan.start && cell(wr::To(L->go[1].pos)) >= 0 && S().fight); { const int n = wr::places; Shoot(); Shoot(); Shoot(); CHECK(S().his == 1); Step(4); CHECK(wr::places > n); }
+    pvp::Off("test"); CHECK(!hs::Away());
 
     // ---- duel: health, score, respawn, a new day, the end, once more
     g_cfg = Config(); g_cfg.pvpRounds = 2; Play(GM_Duel);

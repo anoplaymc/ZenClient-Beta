@@ -1,6 +1,7 @@
 // ZenClient - gameplay features. Everything here runs on the Unity main thread,
 // driven by hooks on per-frame Update methods.
 #include "features.hpp"
+#include "native.hpp"
 #include <ctime>
 #include "unity.hpp"
 #include "log.hpp"
@@ -13,6 +14,9 @@
 #include <cmath>
 #include <iterator>
 #include <functional>
+#include <map>
+#include <unordered_map>
+#include "nights.hpp"
 
 using U::V3;
 
@@ -108,19 +112,28 @@ std::vector<NpcCache> g_npcs;
 unsigned g_autoMask = 0;
 bool g_needItems = false;                 // the search or the route looks for things lying in the level
 bool Held(int act) { return g_autoMask >> act & 1; }
-bool God() { return g_cfg.god || Held(world::WD_God); }
-bool Invis() { return g_cfg.invisible || Held(world::WD_Invisible); }
-bool Frozen() { return g_cfg.freezeEnemies || Held(world::WD_Freeze); }
+// What a long mode holds: these are its rules, not the help of the client.
+bool g_modeGod = false, g_modeInvis = false, g_modeFreeze = false;
+float g_modeSpeed = 1.f;
+bool Helped() { return g_cfg.god || g_cfg.invisible || g_cfg.freezeEnemies || g_cfg.fly || g_cfg.noclip || g_cfg.speed || g_cfg.timeOn || g_autoMask; }
+bool God() { return g_cfg.god || Held(world::WD_God) || g_modeGod; }
+bool Invis() { return g_cfg.invisible || Held(world::WD_Invisible) || g_modeInvis; }
+bool Frozen() { return g_cfg.freezeEnemies || Held(world::WD_Freeze) || g_modeFreeze; }
 bool Fast() { return g_cfg.speed || Held(world::WD_Speed); }
 std::vector<ItemCache> g_items;
 bool g_frozenApplied = false;
 
 std::vector<uint32_t> g_uiHandles, g_uiHandlesOld;
 std::vector<uint32_t> g_hiddenCanvases;
-// Custom UI suspension while a game screen that must stay original is open (Game Jolt).
-bool g_cuiSuspended = false, g_cuiSeenOther = false;
-float g_cuiSuspendTime = 0.f;
-std::vector<uintptr_t> g_cuiRootIds;
+// A screen of the main menu shown in the game's own look: Game Jolt and what the user's "native" buttons open.
+NativeWatch g_native;
+bool g_nativeTell = false;               // the hint is still to be shown
+uint32_t g_nativeMenuH = 0;              // the MainMenu object it was started in
+void NativeHint() {
+    if (!g_nativeTell) return;
+    g_nativeTell = false;
+    if (g_cfg.cuiNativeHint) Toast(g_cfg.binds[BA_Native] ? "Это экран игры. Вид ZenClient вернётся, когда вы выйдете, или по клавише " + KeyName(g_cfg.binds[BA_Native]) : std::string("Это экран игры. Вид ZenClient вернётся, когда вы выйдете"), TK_Info, TC_Game);
+}
 std::vector<uintptr_t> SnapshotIds() {
     std::vector<uintptr_t> ids;
     std::lock_guard<std::mutex> lk(g_snap.mtx);
@@ -841,33 +854,29 @@ void CollectUi() {
 }
 
 void UpdateCustomUi(float dt) {
-    if (g_cuiSuspended) {
-        if (!g_cfg.customUi || !g_inMenu) g_cuiSuspended = false;
+    if (g_native.on) {
+        bool back = !g_cfg.customUi || !g_inMenu || il2::GcGet(g_nativeMenuH) != il2::GcGet(g_mainMenuH);      // left, or the menu was loaded anew
+        if (back) g_native.Reset();
         else {
             if (!g_hiddenCanvases.empty()) RestoreCanvases();
-            g_cuiSuspendTime += dt;
             g_uiTimer -= dt;
             if (g_uiTimer <= 0) {
                 g_uiTimer = 0.2f;
                 CollectUi();  // keeps watching the menu without hiding the game's canvases
-                auto ids = SnapshotIds();
-                bool same = ids == g_cuiRootIds;
-                if (!same) g_cuiSeenOther = true;
-                // resume once the external screen has been opened and closed again (or never opened)
-                if ((g_cuiSeenOther && same) || (!g_cuiSeenOther && g_cuiSuspendTime > 3.f)) {
-                    g_cuiSuspended = false;
-                    LOG("custom ui resumed");
-                }
+                back = g_native.Step(SnapshotIds(), 0.2f);
+                if (g_native.seen) NativeHint();
             }
-            std::lock_guard<std::mutex> lk(g_snap.mtx);
-            g_snap.uiSuspended = g_cuiSuspended;
-            if (g_cuiSuspended) return;
         }
         std::lock_guard<std::mutex> lk(g_snap.mtx);
-        g_snap.uiSuspended = false;
+        g_snap.uiSuspended = !back;
+        g_snap.inMainMenu = g_inMenu;
+        if (!back) return;
+        g_uiTimer = 0.f;
+        LOG("custom ui resumed");
     }
     bool want = g_cfg.customUi && g_inMenu;
     if (!want) {
+        if (!g_native.path.empty()) g_native.Reset();
         if (!g_hiddenCanvases.empty()) RestoreCanvases();
         if (!pz::shown && (!g_uiHandles.empty() || !g_uiHandlesOld.empty())) {
             FreeHandles(g_uiHandles); FreeHandles(g_uiHandlesOld);
@@ -883,6 +892,16 @@ void UpdateCustomUi(float dt) {
     // so it is safe to keep them hidden permanently.
     HideCanvases();
     CollectUi();
+    g_native.See(SnapshotIds());
+}
+void NativeStart(bool byHand) {
+    g_native.Start(SnapshotIds(), byHand);
+    il2::GcFree(g_nativeMenuH);
+    g_nativeMenuH = il2::GcNew(il2::GcGet(g_mainMenuH));
+    g_uiTimer = 0.2f;
+    RestoreCanvases();
+    std::lock_guard<std::mutex> lk(g_snap.mtx);
+    g_snap.uiSuspended = true;
 }
 
 // ---------------------------------------------------------------- pause (ESC) menu
@@ -901,6 +920,8 @@ bool hidden[SC_Count] = {};
 bool keyWait = false;          // KeyBindManage waits for a key
 bool leaving = false;          // the scene is being reloaded or left
 int lastFrame = -1000, screen = -1;
+// what a "native" button opens keeps the game's own look; from: the screen it was pressed on, -1 = until the key is pressed again
+struct { bool on = false, seen = false; int from = -1; float t = 0.f; } native;
 float timer = 0.f;
 std::vector<std::function<void()>> after;   // presses: executed after Paused.Update
 
@@ -1050,6 +1071,14 @@ void Tick(Il2CppObject* self, float dt) {
     for (auto& f : todo) f();
     int sc = OpenScreen(self);
     bool on = g_cfg.customUi && g_cfg.cuiPause && g_overlayReady;
+    if (native.on) {
+        native.t += dt;
+        if (native.from >= 0 && sc >= 0 && sc != native.from) { if (!native.seen) NativeHint(); native.seen = true; }
+        if (!on || sc < 0 || leaving || (native.from >= 0 && sc == native.from && (native.seen || native.t > 1.5f))) native.on = false;
+        else on = false;
+        std::lock_guard<std::mutex> lk(g_snap.mtx);
+        g_snap.uiSuspended = native.on;
+    }
     ShowOriginal(!on);
     g_gameKeyWait = sc == SC_Keys && keyWait;
     if (!on || sc < 0 || leaving) { screen = -1; Close(); return; }
@@ -1064,6 +1093,7 @@ void Tick(Il2CppObject* self, float dt) {
 void Watch(int frame) {
     if (frame - lastFrame <= 10) return;
     after.clear();
+    if (native.on) { native.on = false; std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.uiSuspended = false; }
     g_gameKeyWait = false;
     Close();
 }
@@ -1075,6 +1105,8 @@ void Watch(int frame) {
 #include "features_timer.inl"
 #include "features_items.inl"
 #include "features_world.inl"
+#include "features_house.inl"
+#include "features_nights.inl"
 #include "features_guide.inl"
 #include "features_nav.inl"
 
@@ -1374,8 +1406,9 @@ bool g_fpsSpeedScaled = false;
 using AxisFn = float (*)(Il2CppString*, const MethodInfo*);
 AxisFn o_GetAxis = nullptr, o_GetAxisRaw = nullptr;
 void ScaleSpeedOnce() {
-    if (!g_fpsInUpdate || g_fpsSpeedScaled || !Fast() || off_moveSpeed < 0) return;
-    il2::At<float>(g_fpsInUpdate, off_moveSpeed) *= g_cfg.speedMul;
+    const float k = (Fast() ? g_cfg.speedMul : 1.f) * g_modeSpeed;
+    if (!g_fpsInUpdate || g_fpsSpeedScaled || k == 1.f || off_moveSpeed < 0) return;
+    il2::At<float>(g_fpsInUpdate, off_moveSpeed) *= k;
     g_fpsSpeedScaled = true;
 }
 float hk_GetAxis(Il2CppString* n, const MethodInfo* mi) { ScaleSpeedOnce(); return o_GetAxis(n, mi); }
@@ -1482,14 +1515,11 @@ void PressNow(const UiElem& c, int dir, float value) {
     if (!known(g_uiHandles) && !known(g_uiHandlesOld)) return;
     Il2CppObject* s = il2::GcGet(c.handle);
     if (!il2::Alive(s)) return;
-    if (c.external && c.kind == UiKind::Button) {
-        // show this screen in the game's original UI; the custom UI comes back when it is closed
-        g_cuiRootIds = SnapshotIds();
-        g_cuiSuspended = true;
-        g_cuiSeenOther = false;
-        g_cuiSuspendTime = 0.f;
-        RestoreCanvases();
-        { std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.uiSuspended = true; }
+    if ((c.external || c.native) && c.kind == UiKind::Button) {
+        // what this button opens is shown in the game's original UI; the custom UI comes back when it is closed
+        g_nativeTell = c.native;
+        if (pz::shown) pz::native = {true, false, pz::screen, 0.f};
+        else if (g_inMenu) NativeStart(false);
         LOG("custom ui suspended for '%s'", c.label.c_str());
     }
     switch (c.kind) {
@@ -1552,6 +1582,19 @@ void ActionUiPress(const UiElem& e, int dir, float value) {
     });
 }
 
+void ActionUiNative() {
+    PostMain([] {
+        const bool pause = !g_inMenu && pz::Ready() && U::FrameCount() - pz::lastFrame <= 10;
+        g_nativeTell = false;
+        if (g_native.on) { g_native.Stop(); g_uiTimer = 0.f; std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.uiSuspended = false; }
+        else if (pause && pz::native.on) { pz::native.on = false; std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.uiSuspended = false; }
+        else if (!g_cfg.customUi) Toast("Кастомный интерфейс выключен во вкладке «Интерфейс»", TK_Info, TC_Game);
+        else if (g_inMenu) { NativeStart(true); Toast("Интерфейс игры: ещё одно нажатие вернёт вид ZenClient", TK_Info, TC_Game); }
+        else if (pause && pz::shown) { pz::native = {true, false, -1, 0.f}; Toast("Интерфейс игры: ещё одно нажатие вернёт вид ZenClient", TK_Info, TC_Game); }
+        else Toast("Работает в главном меню и в ESC-меню", TK_Info, TC_Game);
+    });
+}
+
 void ActionGame(int act) {
     PostMain([act] {
         if (pz::leaving && pz::selfH && il2::Alive(il2::GcGet(pz::selfH))) return;      // already on its way
@@ -1560,6 +1603,7 @@ void ActionGame(int act) {
     });
 }
 
+void ActionNights(int act, int i) { PostMain([=] { nt::Do(act, i); }); }
 void ActionPvp(bool start) { PostMain([start] { if (start) pvp::Start(false); else pvp::Leave(); }); }
 
 void ActionWorld(int act, float x, float y, float z, const std::string& name) { PostMain([=] { wr::Do(act, x, y, z, name); }); }
@@ -1685,6 +1729,7 @@ bool FeaturesInit() {
     }
     Hook(il2::Fn(k_PlayerStatus, "NormalDeath", 0), reinterpret_cast<void*>(&pvp::hk_NormalDeath), &pvp::o_NormalDeath);
     pvp::Init();
+    nt::Init();
     items::Init();
     ti::Init();
     LOG("features init done (drivers ok=%d)", any ? 1 : 0);

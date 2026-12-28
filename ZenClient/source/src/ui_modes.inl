@@ -5,7 +5,13 @@ const char* const kPvpLevels[] = {"Лёгкий", "Нормальный", "Сл�
 
 std::string ClockText(float s) { char b[24]; snprintf(b, sizeof b, "%d:%02d", (int)s / 60, (int)s % 60); return b; }
 
+std::string NightRecord(int kind);      // ui_nights.inl
+void NightPlay(int kind); void NightPerks(); void NightLook(); void NightEditor(); void MapChoice(const char* id, const char* title, int* v, bool own);
+bool NightSaved(int kind) { std::lock_guard<std::mutex> lk(nights::g_nights.m); return nights::g_nights.v.saved[kind].Live(); }
+extern int g_ntPage;
+
 std::string ModeRecord(int m) {
+    if (LongMode(m)) return NightRecord(m - GM_Curse);
     if (m == GM_Waves) return g_cfg.pvpBestWave ? "Рекорд: волна " + std::to_string(g_cfg.pvpBestWave) : "Рекорда пока нет";
     if (m == GM_Time) return g_cfg.pvpBestKills ? "Рекорд, убито: " + std::to_string(g_cfg.pvpBestKills) : "Рекорда пока нет";
     if (m == GM_Survive) return g_cfg.pvpBestTime > 0 ? "Рекорд: " + ClockText(g_cfg.pvpBestTime) : "Рекорда пока нет";
@@ -39,7 +45,22 @@ void ModeArt(ImDrawList* dl, ImVec2 a, ImVec2 b, int m) {
     dl->AddLine(ImVec2(q.x, q.y + 20 * S), ImVec2(q.x + 34 * S, q.y + 20 * S), A(RGBA(255, 255, 255, 0.08f)), 1.5f * S);
     float L = cx - k * 0.62f, R = cx + k * 0.62f;
     const bool gun = kGameModes[m].gun;
-    if (m == GM_Survive) {
+    if (LongMode(m)) {
+        const float t = g_cfg.animations ? g_time : 0.f;
+        Figure(dl, ImVec2(L, y), h, A(me), 0, 1);
+        Figure(dl, ImVec2(R, y), h, A(WithAlpha(foe, 0.75f)), 2, -1);
+        if (m == GM_Curse) for (int i = 0; i < 4; ++i) {                 // souls
+            const ImVec2 c(cx + (i - 1.5f) * 22 * S, y - h * (0.28f + 0.16f * (i % 2)) + std::sin(t * 2 + i) * 4 * S); const float r = 7 * S; ImVec2 v[4] = {{c.x, c.y - r * 1.4f}, {c.x + r * 0.8f, c.y}, {c.x, c.y + r * 1.4f}, {c.x - r * 0.8f, c.y}};
+            dl->AddCircleFilled(c, r * 2.2f, A(RGBA(255, 206, 110, 0.10f)), 24); dl->AddConvexPolyFilled(v, 4, A(RGBA(255, 206, 110)));
+        } else if (m == GM_Thief) {                                      // the bag
+            const ImVec2 c(L + h * 0.30f, y - h * 0.20f); dl->AddCircleFilled(c, h * 0.19f, A(RGBA(196, 150, 84)), 28); dl->AddRectFilled(ImVec2(c.x - h * 0.06f, c.y - h * 0.27f), ImVec2(c.x + h * 0.06f, c.y - h * 0.14f), A(RGBA(196, 150, 84)), 2 * S);
+            dl->AddCircleFilled(c, h * 0.075f, A(RGBA(255, 214, 110)), 18);
+        } else {                                                         // the lamp and its fuel
+            const float k2 = 0.75f + 0.25f * std::sin(t * 3); const ImVec2 c(cx, y - h * 0.62f); dl->AddTriangleFilled(ImVec2(c.x, c.y), ImVec2(cx + 46 * S, y), ImVec2(cx - 46 * S, y), A(RGBA(255, 222, 130, 0.13f * k2)));
+            dl->AddCircleFilled(c, 7 * S, A(RGBA(255, 222, 130, k2)), 20); dl->AddRectFilled(ImVec2(cx - 12 * S, y - 28 * S), ImVec2(cx + 12 * S, y), A(RGBA(214, 72, 60)), 3 * S); dl->AddRectFilled(ImVec2(cx - 7 * S, y - 34 * S), ImVec2(cx + 3 * S, y - 28 * S), A(RGBA(214, 72, 60)), 2 * S);
+        }
+        return;
+    }    if (m == GM_Survive) {
         Figure(dl, ImVec2(R, y), h, A(me), 0, 1);
         Figure(dl, ImVec2(L - 12 * S, y), h, A(foe), 3, 1);
         Figure(dl, ImVec2(L + k * 0.38f, y), h * 0.94f, A(WithAlpha(foe, 0.7f)), 2, 1);
@@ -70,6 +91,7 @@ void ModeArt(ImDrawList* dl, ImVec2 a, ImVec2 b, int m) {
 }
 
 // ------------------------------------------------------------------ the card
+bool Confirming(const std::string& id); bool ConfirmClick(const std::string& id);
 void ModeCard(int& m) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     static float slide = 0.f;           // 1 → 0 after leafing, sign = direction
@@ -127,7 +149,8 @@ void TabModes() {
     const GameModeDef& d = kGameModes[m];
     float w = ImGui::GetContentRegionAvail().x, bw = on ? (w - 8 * S) * 0.5f : w;
     ImVec2 p = ImGui::GetCursorScreenPos();
-    if (Button("pvpgo", on && playing == m ? "Начать заново" : "Играть", ImVec2(bw, 46 * S), true, F_Semi)) {
+    const bool kept = LongMode(m) && NightSaved(m - GM_Curse);
+    if (Button("pvpgo", kept ? "Продолжить забег" : on && playing == m ? "Начать заново" : "Играть", ImVec2(bw, 46 * S), true, F_Semi)) {
         if (inGame || inMenu) { ActionPvp(true); UiSetMenuOpen(false); }
         else Toast("Подождите, пока игра загрузится", TK_Warning, TC_Game);
     }
@@ -137,13 +160,25 @@ void TabModes() {
     }
     ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 46 * S));
     ImGui::Dummy(ImVec2(w, 8 * S));
+    if (kept && Button("ntdrop", Confirming("ntdrop") ? "Сохранённый забег пропадёт. Нажмите ещё раз" : "Начать новый забег", ImVec2(w, 38 * S), Confirming("ntdrop"), F_Body) && ConfirmClick("ntdrop")) {
+        if (inGame || inMenu) { ActionNights(nights::NT_Drop, m - GM_Curse); ActionPvp(true); UiSetMenuOpen(false); }
+        else Toast("Подождите, пока игра загрузится", TK_Warning, TC_Game);
+    }
+    SegRow("ntpg", nullptr, &g_ntPage, {"Режим", "Прокачка", "Редактор карт", "Вид и свет"});
+    if (g_ntPage == 1) { NightPerks(); return; }
+    if (g_ntPage == 2) { NightEditor(); return; }
+    if (g_ntPage == 3) { NightLook(); return; }
     if (on && playing != m) Note((std::string("Сейчас идёт «") + kGameModes[playing].name + "»: он закончится, когда начнётся другой режим.").c_str());
     if (inGame && !on) Note("Сейчас идёт обычный забег: он закончится, когда начнётся режим.");
     if (c.god) Note("Включён God Mode: враги не смогут вас убить.", true);
     if (c.invisible) Note("Включена невидимость: враги вас не замечают и не ищут.", true);
     if (c.freezeEnemies) Note("Включена заморозка врагов: они стоят на месте.", true);
     if (m == GM_Fog && c.fullBright) Note("Включён Full Bright: он убирает туман.", true);
+    if (LongMode(m) && (c.god || c.invisible || c.freezeEnemies || c.fly || c.noclip || c.speed || c.timeOn)) Note("С God Mode, невидимостью, заморозкой, полётом, noclip, ускорением или своей скоростью времени забег не принесёт душ и рекордов.", true);
+    if (LongMode(m)) { NightPlay(m - GM_Curse); Note("Ваши обычные настройки игры не меняются."); return; }
     if (!d.rounds && (c.god || c.invisible || c.freezeEnemies || c.fly || c.noclip || c.speed || c.timeOn)) Note("С God Mode, невидимостью, заморозкой, полётом, noclip, ускорением или своей скоростью времени рекорд не засчитывается.", true);
+    SectionLabel("ГДЕ ИГРАЕМ");
+    MapChoice("pmp", "Карта", &c.pvpMap, true);
     SectionLabel("ВРАГИ");
     ChoiceRow("plv", d.rounds || m == GM_Time ? "Уровень" : "Начальный уровень", &c.pvpLevel, kPvpLevels, 6);
     if (d.health) {

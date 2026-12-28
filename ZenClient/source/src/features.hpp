@@ -15,6 +15,7 @@ bool FeaturesInit();            // call from a thread attached to il2cpp, after 
 void ActionGiveCoins(double amount, bool set);  // set=true: balance = amount
 void ActionGame(int act);       // BA_Restart, BA_Pause, BA_ToMenu: the methods of the game's own pause menu
 void ActionPvp(bool start);     // game modes: start the chosen one / leave to the main menu
+void ActionNights(int act, int i = 0);      // nights::Act: the long modes
 void ActionGiveItem(int i);      // index in kGameItems (items.hpp): into the hands of the player
 enum WorldAct { WA_Goto, WA_Rewind, WA_Mark, WA_GoMark, WA_DelMark, WA_ClearMap, WA_ClearRuns };
 void ActionWorld(int act, float x = 0, float y = 0, float z = 0, const std::string& name = "");      // Goto: a place; Rewind: seconds; marks: index, -1 the last
@@ -29,6 +30,7 @@ enum NavAct { NA_Hide, NA_Rebuild, NA_GhostKeep, NA_GhostPlay, NA_GhostStop, NA_
 void ActionNav(int act, const std::string& file = "", const std::string& name = "");      // Hide: the way to a hiding place, on and off; GhostPlay: a file, "" the last run
 enum TimerAct { TA_Delete, TA_Clear };
 void ActionTimer(int act, int exit = 0, int diff = 0);       // the records of the timer
+void ActionUiNative();   // the game's own menu look on / off
 void ActionUiPress(const UiElem& e, int dir = 0, float value = 0.f);  // dir: dropdown step
 
 // Render-thread hooks for the dev command channel

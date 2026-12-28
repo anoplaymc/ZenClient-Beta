@@ -232,8 +232,9 @@ void Tick() {
         }
     }
     if (!player) return;
-    if (scene != wr::scene) {                          // the floor is kept between the runs of a level
-        scene = wr::scene; grid.Clear(); flood.Clear(); working = foeBusy = ready = walked = false;
+    static int rev = 0;
+    if (scene != wr::scene || rev != wr::floorRev) {                          // the floor is kept between the runs of a level
+        scene = wr::scene; rev = wr::floorRev; grid.Clear(); flood.Clear(); working = foeBusy = ready = walked = false;
     }
     const bool ctl = wr::Control(), paused = U::TimeScale() < 0.0001f, menu = g_menuOpen;
     auto wid = [&](int i) { return c.wid[i].on; };
@@ -248,7 +249,7 @@ void Tick() {
         if (!walked) {
             walked = true;
             std::vector<std::pair<P3, uint64_t>> mine;
-            for (auto& [k, cell] : wr::map.cells) if (cell.mine) mine.push_back({cell.p, k});
+            if (!wr::away) for (auto& [k, cell] : wr::map.cells) if (cell.mine) mine.push_back({cell.p, k});
             if (!U::HasFloor()) {                      // the game cannot be asked: neighbours among the walked squares
                 bool fresh;
                 for (auto& m : mine) grid.Add(m.first, fresh);
@@ -337,7 +338,7 @@ void Tick() {
     else if (replay.Has() && c.ghostLoop && c.ghostOn && moved && replay.t < 1e8f) replay.Start();
 
     // ---- for the interface
-    const bool show = c.navOn || wantFoes || c.hideShow || c.ghostOn || c.foeWay;
+    const bool show = pvp::On() || c.navOn || wantFoes || c.hideShow || c.ghostOn || c.foeWay;
     nav::Camera cam;
     if (Il2CppObject* mc = show ? U::MainCamera() : nullptr) {
         Il2CppObject* ct = U::TransformOf(mc);
