@@ -256,7 +256,7 @@ static void FakePvp(bool on, float hp = 100, float foe = 150, int mode = 0) {
 #ifndef ZEN_BASE
 // 0 no Steam, 1 no room and an invitation, 2 a room before the run, 3 everybody is in the house
 static void FakeNet(int kind) {
-    std::lock_guard<std::mutex> lk(net::g_net.m); auto& s = net::g_net; const int rev = s.chatRev + 1; ++s.rev; s.size = 4; s.meId = kind ? 0xA0 : 0; s.pictures.clear();
+    std::lock_guard<std::mutex> lk(net::g_net.m); auto& s = net::g_net; const int rev = s.chatRev + 1; ++s.rev; s.size = 4; s.endless = kind > 1; s.meId = kind ? 0xA0 : 0; s.pictures.clear();
     s.steam = kind ? net::SS_Ready : net::SS_NoSteam; s.why = kind ? "" : "Игра запущена без Steam"; s.me = kind ? "Игрок" : ""; s.room = kind > 1; s.host = kind == 2; s.busy = false; s.roomId = kind > 1 ? 999 : 0; s.access = 0; s.code = "7K2M-9QXA"; s.chatRev = rev;
     s.members.clear(); s.friends.clear(); s.chat.clear(); s.figures.clear(); s.pings.clear(); s.run = s.inRun = kind == 3; s.starting = s.waits = s.differs = false; s.able = true; s.clock = 100; s.foes = kind == 3; s.inviteRoom = kind == 1 ? 777 : 0; s.inviteFrom = kind == 1 ? "Соседка" : ""; s.shared = kind == 3 ? 42 : 0;
     if (!kind) return;
@@ -726,8 +726,8 @@ static void Clicks() {
       Seg("ntpg", 1); CHECK(g_netPage == 1); strcpy(g_netSay, "привет"); Frame(2); Btn("ntsend"); CHECK(g_ntAct == NT_Chat && g_ntText == "привет" && !g_netSay[0]); Row("ncon"); CHECK(!g_cfg.netChatOn); Row("ncon"); Btn("ncps", "next"); CHECK(g_cfg.netChatPos == 1); Row("ncbk"); CHECK(!g_cfg.netChatBack);
       Seg("ntpg", 2); Btn("nlht", "next"); CHECK(g_cfg.netHat == 1); Row("nlac"); CHECK(!g_cfg.netAccent); Seg("nlfg", 1); CHECK(g_cfg.netFigure == 1); Row("nltg"); CHECK(!g_cfg.netTag); Row("nlar"); CHECK(!g_cfg.netArrow); Row("nlpb"); CHECK(!g_cfg.netPingBeam);
       Seg("ntpg", 3); CHECK(g_netPage == 3); Seg("ppsd", 2); CHECK(g_cfg.partySide == 2); for (const char* r : {"pppa", "pppc", "ppro", "ppfr", "ppch", "pped", "pppg"}) Row(r); CHECK(g_cfg.partyPause && !g_cfg.partyPics && !g_cfg.partyRound && !g_cfg.partyFriends && !g_cfg.partyChat && !g_cfg.partyEdge && !g_cfg.partyPing); Row("ppon"); CHECK(!g_cfg.partyOn);
-      Seg("ntpg", 4); for (const char* r : {"nrdr", "nrit", "nrpz", "nrfo", "nres", "nrau"}) Row(r); CHECK(!g_cfg.netDoors && !g_cfg.netItems && !g_cfg.netPuzzles && !g_cfg.netFoes && !g_cfg.netEscape && !g_cfg.netAuto);
-      std::string e4; const std::string now = Now(); ConfigResetAll(); CHECK(g_cfg.netDoors && g_cfg.netHat == 0 && g_cfg.netSize == 4); CHECK(ConfigFromJson(now, nullptr, &e4)); CHECK(!g_cfg.netDoors && !g_cfg.netAuto && g_cfg.netHat == 1 && g_cfg.netFigure == 1 && g_cfg.netAccess == 2 && g_cfg.netSize == 2 && !g_cfg.netChatBack);
+      Seg("ntpg", 4); for (const char* r : {"nrdy", "nrdr", "nrit", "nrpz", "nrfo", "nres", "nrau"}) Row(r); CHECK(g_cfg.netDays && !g_cfg.netDoors && !g_cfg.netItems && !g_cfg.netPuzzles && !g_cfg.netFoes && !g_cfg.netEscape && !g_cfg.netAuto);
+      std::string e4; const std::string now = Now(); ConfigResetAll(); CHECK(!g_cfg.netDays && g_cfg.netDoors && g_cfg.netHat == 0 && g_cfg.netSize == 4); CHECK(ConfigFromJson(now, nullptr, &e4)); CHECK(g_cfg.netDays && !g_cfg.netDoors && !g_cfg.netAuto && g_cfg.netHat == 1 && g_cfg.netFigure == 1 && g_cfg.netAccess == 2 && g_cfg.netSize == 2 && !g_cfg.netChatBack);
       // ---- the party beside the custom main menu
       { UiSetMenuOpen(false); Fresh(); FakeMenu(); g_cfg.customUi = true; FakeNet(1); Frame(90); auto P = [](const char* id) { Press(In(Win("##party")->ID, id)); }; auto In2 = [](int i, const char* id) { Press(In(In(Win("##party")->ID, i), id)); }; auto F = [](uint64_t f) { Press(In(In(Win("##pfr")->ID, (int)(f ^ f >> 32)), "##do")); };
         CHECK(Win("##party") && UiWantsInput() && net::g_net.wantFriends && Win("##party")->Pos.x > g_w * 0.5f); { ImGuiWindow* w = Win("##party"); CHECK(w->Pos.y + w->Size.y <= g_h && w->Pos.x + w->Size.x <= g_w); }
@@ -1218,7 +1218,7 @@ static void ShotsNet(const std::string& dir) {
     // the tab: no Steam, no room, a room, a run; the chat, the look, the rules
     for (int k = 0; k < 8; ++k) {
         UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); FakeNet(k == 0 ? 0 : k == 1 ? 1 : k == 2 ? 2 : 3); g_w = k == 7 ? 660 : 860; g_h = 1150; UiOnResize(g_w, g_h); g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 1130; g_cfg.tab = kTabNet;
-        g_netPage = k < 4 || k == 7 ? 0 : k - 3; UiSetMenuOpen(true); shot(120);
+        g_netPage = k < 4 || k == 7 ? 0 : k == 6 ? 4 : k - 3; UiSetMenuOpen(true); shot(120);
     }
     SavePng(Grid(v, 4), dir + "\\net_tab.png"); v.clear();
     for (int k = 0; k < 2; ++k) { UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); FakeNet(k + 1); g_w = 860; g_h = 700; UiOnResize(g_w, g_h); g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 680; g_cfg.tab = kTabHome; UiSetMenuOpen(true); shot(120); }

@@ -14,7 +14,7 @@
 namespace net {
 using world::P3;
 using Id = uint64_t;
-inline constexpr int kProto = 3;                               // another number: the two clients do not understand each other
+inline constexpr int kProto = 4;                               // another number: the two clients do not understand each other
 inline constexpr int kMostPlayers = 4;
 inline constexpr int kFoes = 3;                                 // Granny, Grandpa, the spider mother
 
@@ -81,7 +81,7 @@ struct Event {
     int kind = WE_Door, idx = 0;                                // flag, call, exit; a door and the owner of a flag are found by p, where it stood in the morning; ItemDrop: 0 an item, 1 the freeze trap, 2 the poison trap
     float v = 0; P3 p; float q[4] = {0, 0, 0, 1}; std::string name;
 };
-enum RuleBit { RB_Doors = 1, RB_Items = 2, RB_Puzzles = 4, RB_Foes = 8, RB_Escape = 16, RB_All = 31 };
+enum RuleBit { RB_Doors = 1, RB_Items = 2, RB_Puzzles = 4, RB_Foes = 8, RB_Escape = 16, RB_Days = 32, RB_All = 63 };      // Days: the last day never comes
 struct Run { uint32_t id = 0; int seed = 0, rules = RB_All; std::vector<std::pair<std::string, int>> prefs; };
 
 // ---- where somebody is between two messages
@@ -192,7 +192,7 @@ struct Shared {
     std::mutex m;
     int rev = 0;                                                // of the members, the friends and the pictures
     bool wantFriends = false;                                   // the interface shows the list
-    int size = 4; Id meId = 0; std::map<Id, std::shared_ptr<const Picture>> pictures;
+    int size = 4; Id meId = 0; bool endless = false; std::map<Id, std::shared_ptr<const Picture>> pictures;
     int steam = SS_Wait; std::string why, me;
     bool room = false, host = false, busy = false; Id roomId = 0; int access = 0; std::string code;
     std::vector<MemberView> members; std::vector<FriendView> friends; std::vector<ChatLine> chat; int chatRev = 0;

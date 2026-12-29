@@ -63,7 +63,7 @@ void DrawHud(ImDrawList* dl, ImVec2 disp) {
     std::vector<Row> rows;
     char b[96];
     if (c.hudDay) {
-        if (g.day > 0 && g.dayMax > 0) snprintf(b, sizeof b, "%d / %d", g.day, g.dayMax); else snprintf(b, sizeof b, "—");
+        if (g.day > 0 && g.dayMax > 0) snprintf(b, sizeof b, "%d / %d", g.day, g.dayMax); else if (g.day > 0) snprintf(b, sizeof b, "%d", g.day); else snprintf(b, sizeof b, "—");
         rows.push_back({"День", b, C_TEXT});
     }
     if (c.hudEnemy) {

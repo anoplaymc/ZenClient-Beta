@@ -86,11 +86,19 @@ void Hall() {
     // the random numbers of the scripts that lay the things out: the same for the same seed
     { auto start = [](UpdateFn* o) { static std::vector<int> v; v.clear(); *o = [](Il2CppObject*, const MethodInfo*) { for (int i = 0; i < 6; ++i) v.push_back(((int (*)(int, int))g_detour["UnityEngine.Random::RandomRangeInt(System.Int32,System.Int32)"])(0, 100)); }; Obj s; s.name = "OM"; ((UpdateFn)g_detour["ObjectsManager.Start/0"])(Raw(&s), nullptr); return v; };
       const auto a = start(&co::o_Layer[0]), b = start(&co::o_Layer[0]); CHECK(a == b && a.size() == 6 && *std::max_element(a.begin(), a.end()) < 100 && std::set<int>(a.begin(), a.end()).size() > 2); const int was = co::nextSeed; co::nextSeed = was + 1; CHECK(start(&co::o_Layer[0]) != a); co::nextSeed = was; }
-    Enter(); Tick(0.2); CHECK(co::ses.run.id && co::ses.run.seed == seed && co::ses.run.prefs.size() > 10 && peer.run.id == co::ses.run.id && peer.run.seed == seed && !co::based);
+    g_cfg.netDays = true; Enter(); Tick(0.2); CHECK((co::ses.run.rules & net::RB_Days) && (peer.run.rules & net::RB_Days)); g_cfg.netDays = false; co::ses.run.rules &= ~net::RB_Days; CHECK(co::ses.run.id && co::ses.run.seed == seed && co::ses.run.prefs.size() > 10 && peer.run.id == co::ses.run.id && peer.run.seed == seed && !co::based);
+    CHECK(!Config().netDays);                         // off until it is asked for
     Tick(3); CHECK(co::based && co::ses.mine == co::ses.run.id && co::doors.size() == 3 && co::spots.size() > 55 && co::things.size() == 4 && co::prefabs.size() == 1); CHECK(co::nextSeed != seed);
     g_scene = 1; CHECK(Pref("GameSeed") == seed); pz::leaving = true; CHECK(Pref("GameSeed") == co::nextSeed); pz::leaving = false;
     peer.Ready(peer.run.id); PeerAt({3, 0, 3}); Tick(0.5); CHECK(co::ses.members.begin()->second.ready);
 
+    // ---- days without an end: the game's own end of the run must never come
+    { float& day = F<float>(F<Obj*>(&L->ps, "Days"), "CurrentDay"); const float was = day; int over = 0; auto caught = [&] { if (day == 5) ++over; else day += 1; const int n = (int)day; Tick(0.1); return n; };      // Days.StartNew
+      day = 1; Tick(0.1); for (int i = 0; i < 4; ++i) caught(); CHECK(day == 5 && !over && !co::Endless()); caught(); CHECK(over == 1);                       // without the rule all is as in the game
+      over = 0; day = 1; co::ses.run.rules |= net::RB_Days; Tick(0.1); CHECK(co::Endless() && co::dayNo == 1 && day == 1); caught(); CHECK(co::dayNo == 2 && day == 2); caught(); CHECK(co::dayNo == 3 && day == 3);
+      for (int i = 0; i < 40; ++i) { CHECK(caught() <= 4 && day == 3); } CHECK(!over && co::dayNo == 43 && co::chat.back().text.find("День 43") == 0);
+      { const int r = co::ses.mine; co::ses.mine = 0; Tick(0.1); CHECK(!co::Endless()); day = 4; Tick(0.1); CHECK(day == 4); co::ses.mine = r; }                      // not a shared house: nothing is touched
+      co::ses.run.rules &= ~net::RB_Days; Tick(0.1); CHECK(co::dayNo == 0); day = was; }
     // ---- doors, there and back; two alike stand near each other
     front->name = "FrontOpen"; Tick(0.5); { auto* e = Heard(net::WE_Door); CHECK(e && e->name == "FrontOpen" && e->v == 1); }
     Say(net::WE_Door, {2.5f, 0, 1}, 1, 0, "DrawerOpen"); Tick(0.5); CHECK(Open(twinB, "Drawer") && !Open(twinA, "Drawer"));

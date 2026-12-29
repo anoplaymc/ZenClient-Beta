@@ -1358,6 +1358,7 @@ void MainTick() {
         if (g_inGame && il2::Alive(days) && off_curDay >= 0) {
             day = (int)std::lround(il2::At<float>(days, off_curDay));
             dayMax = off_extraDay >= 0 && il2::At<bool>(days, off_extraDay) ? 6 : 5;
+            if (co::Endless()) { day = co::dayNo; dayMax = 0; }      // 0: there is no last one
         }
         std::lock_guard<std::mutex> lk(g_snap.mtx);
         g_snap.coins = coins;

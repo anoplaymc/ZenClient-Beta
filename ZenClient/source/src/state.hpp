@@ -195,6 +195,7 @@ struct Config {
     int netFigure = 0; float netGlow = 0.30f, netTall = 1.f, netWide = 1.f;      // 0 a body in the house, 1 drawn over the walls, 2 only the name
     bool netTag = true, netTagOwn = true, netTagDist = true, netTagItem = true, netTagState = true, netArrow = true; float netTagScale = 1.f, netTagFar = 60.f;
     float netPingTime = 8.f; bool netPingBeam = true;
+    bool netDays = false;                  // the host's rule: the days of a shared run do not end
     // the window of the party beside the custom main menu; side: 0 by itself, 1 right, 2 left; align: 0 top, 1 middle, 2 bottom
     bool partyOn = true, partyPause = false, partyOpen = true, partyPics = true, partyRound = true, partyEdge = true, partyPing = true, partyFriends = true, partyChat = true; int partySide = 0, partyAlign = 0, partyRows = 5; float partyScale = 1.f, partyW = 340.f, partyAlpha = 0.9f, partyRadius = 16.f;
     bool netChatOn = true, netChatBack = true; int netChatPos = 0, netChatRows = 6; float netChatTime = 9.f, netChatScale = 1.f, netChatAlpha = 0.85f;      // pos: bit 0 at the top, bit 1 on the right

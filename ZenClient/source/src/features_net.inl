@@ -10,6 +10,7 @@ using world::P3;
 static_assert((int)nav::EX_Door == 0 && (int)nav::EX_Car == 1 && (int)nav::EX_Robot == 2 && (int)nav::EX_Spider == 3);      // the order of net::kExits
 net::Session ses(steam::Line());
 bool attached = false, inited = false, able = false;    // able: a run can be shared
+int dayNo = 0, dayLast = 0;                             // with the endless days: the real number, the last one seen in the game
 double now = 0, findAt = -10; float step = 0;           // step: seconds since the last frame
 int nextSeed = 0, menuScene = -1, levelScene = -1;
 // ---- the level
@@ -879,7 +880,7 @@ void ForgetLevel() {
     FreeFoes(); FreeBodies(); FreeThings();
     for (auto& d : doors) { il2::GcFree(d.h); il2::GcFree(d.go); } doors.clear();
     for (auto& s : spots) il2::GcFree(s.h); spots.clear();
-    il2::GcFree(levelH); levelH = 0; levelScene = -1; based = false; heldNow = -1; dropAt = -10; missed = matched = 0; noBodies = false; dead = false; woken = false; catchAt = -10; il2::GcFree(plainH); plainH = 0; il2::GcFree(momH); momH = 0;
+    il2::GcFree(levelH); levelH = 0; levelScene = -1; based = false; heldNow = -1; dropAt = -10; missed = matched = 0; noBodies = false; dead = false; woken = false; catchAt = -10; dayNo = dayLast = 0; il2::GcFree(plainH); plainH = 0; il2::GcFree(momH); momH = 0;
 }
 int NewSeed() { LARGE_INTEGER q; QueryPerformanceCounter(&q); uint32_t v = (uint32_t)q.QuadPart * 2654435761u; return 1 + (int)((v >> 8) % 999999); }
 // Presses the game's own button. False: not now, it is tried again.
@@ -907,7 +908,7 @@ void NewLevel(Il2CppObject* st) {
     if (ses.IsHost()) {
         if (!armedHost) { Event("Забег начат до комнаты: чтобы играть вместе, нажмите «Начать вместе»", TK_Warning); return; }
         net::Run r; r.id = (uint32_t)NewSeed() << 10 ^ GetTickCount(); if (!r.id) r.id = 1;
-        r.seed = nextSeed; r.rules = (g_cfg.netDoors ? net::RB_Doors : 0) | (g_cfg.netItems ? net::RB_Items : 0) | (g_cfg.netPuzzles ? net::RB_Puzzles : 0) | (g_cfg.netFoes ? net::RB_Foes : 0) | (g_cfg.netEscape ? net::RB_Escape : 0);
+        r.seed = nextSeed; r.rules = (g_cfg.netDoors ? net::RB_Doors : 0) | (g_cfg.netItems ? net::RB_Items : 0) | (g_cfg.netPuzzles ? net::RB_Puzzles : 0) | (g_cfg.netFoes ? net::RB_Foes : 0) | (g_cfg.netEscape ? net::RB_Escape : 0) | (g_cfg.netDays ? net::RB_Days : 0);
         for (int i = 0; i < net::kRunPrefCount; ++i) if (U::PrefHasKey(net::kRunPrefs[i])) r.prefs.push_back({net::kRunPrefs[i], RawPref(net::kRunPrefs[i])});
         ses.Begin(r); armed = r.id;
         LOG("net: run %u begins, seed %d, rules %d, %zu settings", r.id, r.seed, r.rules, r.prefs.size());
@@ -1082,7 +1083,7 @@ void Publish(float dt) {
     if (s.chatRev != chatRev) { s.chatRev = chatRev; s.chat.assign(chat.begin(), chat.end()); }
     if (!slow) return;
     s.steam = steam::State(); s.why = steam::Why(); s.me = ses.name; s.room = ses.InRoom(); s.host = ses.IsHost(); s.busy = steam::Busy(); s.roomId = steam::Room(); s.access = access; s.code = net::CodeOf(steam::Room());
-    s.members = std::move(list); s.size = steam::Size(); s.meId = steam::Line().Me(); ++s.rev; if (sentRev != listRev) { sentRev = listRev; s.friends = friends; s.pictures = pictures; } s.run = ses.run.id != 0; s.inRun = Playing(); s.starting = starting || pending; s.waits = waits; s.able = able; s.differs = missed >= 3 && missed > matched; s.foes = Playing() && Rule(net::RB_Foes);
+    s.members = std::move(list); s.size = steam::Size(); s.meId = steam::Line().Me(); s.endless = ses.run.id ? Rule(net::RB_Days) : ses.IsHost() && g_cfg.netDays; ++s.rev; if (sentRev != listRev) { sentRev = listRev; s.friends = friends; s.pictures = pictures; } s.run = ses.run.id != 0; s.inRun = Playing(); s.starting = starting || pending; s.waits = waits; s.able = able; s.differs = missed >= 3 && missed > matched; s.foes = Playing() && Rule(net::RB_Foes);
     s.inviteRoom = inviteRoom; s.inviteFrom = inviteFrom; s.shared = carried;
 }
 
@@ -1172,6 +1173,19 @@ void Resolve() {
 void* Find(const char* name) { return reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"steam_api64.dll"), name)); }
 bool Wants() { return ses.InRoom(); }                   // the camera is needed for the names
 
+// ---- days without an end. The game ends the run when Days.StartNew is called on the last day, and only then. So its own number is held at 3: every
+// caught player gets a new morning (4 for a moment, 3 again long before the game reads it, 2 s later). The real number is counted here.
+constexpr int kHeldDay = 3;
+bool Endless() { return Playing() && Rule(net::RB_Days) && dayNo > 0; }
+void WatchDays(Il2CppObject* st) {
+    Il2CppObject* days = pvp::O.psDays >= 0 && off_curDay >= 0 ? Ref(st, pvp::O.psDays) : nullptr;
+    if (!days || !Rule(net::RB_Days)) { dayNo = dayLast = 0; return; }
+    float& f = il2::At<float>(days, off_curDay); const int cur = (int)std::lround(f);
+    if (cur <= 0) return;                               // the first morning has not begun
+    if (!dayLast) dayNo = cur; else if (cur > dayLast) { dayNo += cur - dayLast; LOG("net: day %d, the days do not end", dayNo); if (dayNo > kHeldDay) Event("День " + std::to_string(dayNo) + ": дни бесконечны, играем дальше", TK_Info); }
+    if (cur > kHeldDay) f = (float)kHeldDay;
+    dayLast = std::min(cur, kHeldDay);
+}
 void Tick() {
     static const double freq = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (double)f.QuadPart; }();
     LARGE_INTEGER q; QueryPerformanceCounter(&q); const double t = q.QuadPart / freq; const float dt = now > 0 ? (float)std::min(t - now, 0.25) : 0.f;
@@ -1215,6 +1229,7 @@ void Tick() {
     // ---- the shared house
     uint8_t bits = 0;
     if (st && Playing()) {
+        WatchDays(st);
         const bool ctl = wr::Control();
         const bool d = il2::At<bool>(st, off_killed) || (pvp::O.psJump >= 0 && il2::At<bool>(st, pvp::O.psJump));
         if (d) { if (!dead) TellCaught(st); dead = true; calmAt = 1e18; }
@@ -1228,7 +1243,7 @@ void Tick() {
         if (now >= seekT) { seekT = now + 0.7; FindSpots(false); }
         WatchThings(); ApplyLate();
         bits = Enemies(st, ctl && !dead);
-        net::Pose p; p.p = wr::me; p.yaw = wr::yaw; p.held = heldNow < 0 ? 255 : (uint8_t)heldNow; p.day = (uint8_t)std::clamp(g_snap.day, 0, 9);
+        net::Pose p; p.p = wr::me; p.yaw = wr::yaw; p.held = heldNow < 0 ? 255 : (uint8_t)heldNow; p.day = (uint8_t)std::clamp(g_snap.day, 0, 250);
         static P3 at; static double moved = 0; if (world::Dist(at, wr::me) > 0.02f) { at = wr::me; moved = now; }
         p.flags = bits | (now - moved < 0.2 ? net::PF_Moving : 0) | (dead ? net::PF_Dead : 0) | ((!ctl && !dead) || hidden ? net::PF_Hidden : 0) | (U::TimeScale() < 0.0001f ? net::PF_Paused : 0) | (low ? net::PF_Crouch : 0);
         ses.Move(p);
