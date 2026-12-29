@@ -25,7 +25,7 @@ static bool g_started = true, g_logged = true, g_overlay = true, g_askedOverlay 
 static std::map<std::string, std::string> g_mine, g_data; static std::vector<uint64_t> g_members; static int g_type = -1, g_size = -1;
 struct Sent { uint64_t to; std::string d; int how, channel; }; static std::vector<Sent> g_sent; static std::deque<std::pair<uint64_t, std::string>> g_in;
 constexpr uint64_t kMe = 76561198000000001ull, kFriend = 76561198000000002ull, kOther = 76561198000000003ull, kRoom = 0x0186000012345678ull; constexpr uint32_t kApp = 1234560;
-static int g_obj; static void* Obj() { return g_started ? &g_obj : nullptr; }
+static int g_obj, g_asked = 0; static void* Obj() { return g_started ? &g_obj : nullptr; }
 struct Msg { int user, kind; void* data; int size; };
 static bool Next(int, void* m) { if (g_queue.empty() || g_held) return false; g_now = g_queue.front(); g_queue.pop_front(); g_held = true; Msg x{1, g_now.kind, g_now.d.data(), (int)g_now.d.size()}; memcpy(m, &x, sizeof x); return true; }
 static bool Exported(int p, void* m) { return steam::o_Next ? steam::hk_Next(p, m) : Next(p, m); }      // what MinHook makes of it
@@ -54,7 +54,8 @@ static const std::map<std::string, void*>& Table() {
         F("SteamAPI_ISteamMatchmaking_JoinLobby", uint64_t, (void*, uint64_t r), { if (g_answer == 1) { g_members = {kFriend, kMe}; g_ownerMe = false; } return g_lastCall = Ask(504, Entered(r, g_answer)); }),
         F("SteamAPI_ISteamMatchmaking_LeaveLobby", void, (void*, uint64_t), { ++g_left; g_members.clear(); }), F("SteamAPI_ISteamMatchmaking_InviteUserToLobby", bool, (void*, uint64_t, uint64_t who), { g_invited = who; return true; }),
         F("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers", int, (void*, uint64_t), { return (int)g_members.size(); }), F("SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex", uint64_t, (void*, uint64_t, int i), { return g_members[i]; }),
-        F("SteamAPI_ISteamMatchmaking_GetLobbyOwner", uint64_t, (void*, uint64_t), { return g_ownerMe ? kMe : kFriend; }), F("SteamAPI_ISteamMatchmaking_SetLobbyData", bool, (void*, uint64_t, const char* k, const char* v), { g_data[k] = v; return true; }),
+        F("SteamAPI_ISteamMatchmaking_GetLobbyOwner", uint64_t, (void*, uint64_t), { ++g_asked; return g_ownerMe ? kMe : kFriend; }),
+        F("SteamAPI_ISteamFriends_GetMediumFriendAvatar", int, (void*, uint64_t id), { return id == kFriend ? 3 : 0; }), F("SteamAPI_ISteamUtils_GetImageSize", bool, (void*, int, uint32_t* w, uint32_t* h), { *w = *h = 2; return true; }), F("SteamAPI_ISteamUtils_GetImageRGBA", bool, (void*, int, uint8_t* d, int n), { memset(d, 9, n); return n == 16; }), F("SteamAPI_ISteamMatchmaking_SetLobbyData", bool, (void*, uint64_t, const char* k, const char* v), { g_data[k] = v; return true; }),
         F("SteamAPI_ISteamMatchmaking_GetLobbyData", const char*, (void*, uint64_t, const char* k), { static std::string s; s = g_data[k]; return s.c_str(); }),
         F("SteamAPI_ISteamNetworking_SendP2PPacket", bool, (void*, uint64_t to, const void* d, uint32_t n, int how, int ch), { g_sent.push_back({to, std::string((const char*)d, n), how, ch}); return true; }),
         F("SteamAPI_ISteamNetworking_IsP2PPacketAvailable", bool, (void*, uint32_t* n, int ch), { if (g_in.empty() || ch != 7) return false; *n = (uint32_t)g_in.front().second.size(); return true; }),
@@ -67,6 +68,7 @@ static std::string g_hide;
 static void* Find(const char* n) { auto it = Table().find(n); return it == Table().end() || g_hide == n ? nullptr : it->second; }
 static double g_t = 1; static bool g_game = true;
 static void Run(double sec) { for (double e = g_t + sec; g_t < e; g_t += 0.05) { if (g_game) { Msg m; for (int i = 0; i < 50 && Exported(1, &m); ++i) FreeLast(1); } steam::Tick(g_t); } }
+static std::vector<net::FriendView> List() { std::vector<net::FriendView> v; while (!steam::Friends(v, 100)) {} return v; }
 static steam::Event Ev() { steam::Event e; e.kind = -1; steam::Take(e); return e; }
 
 int main() {
@@ -74,11 +76,12 @@ int main() {
     std::string miss; g_hide = "SteamAPI_ISteamNetworking_SendP2PPacket"; CHECK(!steam::Attach(Find, miss) && miss == g_hide && steam::State() == net::SS_NoSteam); g_hide.clear();
     CHECK(steam::Attach(Find, miss) && miss.empty() && steam::NextTarget() == (void*)&Exported);
     steam::o_Next = &Next;                              // as MinHook would leave it
-    g_started = false; Run(0.2); CHECK(steam::State() == net::SS_NoSteam && !steam::Create(0, 4) && steam::Friends().empty()); g_started = true;
-    g_logged = false; Run(0.2); CHECK(steam::State() == net::SS_Offline && !steam::Join(kRoom)); g_logged = true;
-    Run(0.2); CHECK(steam::State() == net::SS_Ready && steam::MyName() == "Me" && steam::Line().Me() == kMe && steam::Line().Host() == 0 && g_mine["zen"] == ZEN_VERSION && !g_mine.count("zenroom"));
+    g_started = false; Run(0.2); CHECK(steam::State() == net::SS_NoSteam && !steam::Create(0, 4) && List().empty()); g_started = true;
+    g_logged = false; Run(1.2); CHECK(steam::State() == net::SS_Offline && !steam::Join(kRoom)); g_logged = true;
+    Run(1.2); CHECK(steam::State() == net::SS_Ready && steam::MyName() == "Me" && steam::Line().Me() == kMe && steam::Line().Host() == 0 && g_mine["zen"] == ZEN_VERSION && !g_mine.count("zenroom"));
     // ---- friends: those in a room first
-    { auto f = steam::Friends(); CHECK(f.size() == 3 && f[0].id == kFriend && f[0].here && f[0].zen && f[0].room == kRoom && f[0].state == 1 && f[1].id == kOther && !f[1].here && f[1].state == 2 && f[2].state == 0); }
+    { std::vector<net::FriendView> q; CHECK(!steam::Friends(q, 2) && q.empty() && steam::Friends(q, 2) && q.size() == 3); }
+    { auto f = List(); CHECK(f.size() == 3 && f[0].id == kFriend && f[0].here && f[0].zen && f[0].room == kRoom && f[0].state == 1 && f[1].id == kOther && !f[1].here && f[1].state == 2 && f[2].state == 0); }
     // ---- a room of my own, the answer by the queue of the game
     static const int kType[] = {1, 0, 2};
     for (int access = 0; access < 3; ++access) {
@@ -86,7 +89,7 @@ int main() {
         CHECK(!steam::Busy() && steam::Room() == kRoom && Ev().kind == steam::EV_Entered && Ev().kind == -1 && g_data["zen"] == std::to_string(net::kProto) && g_data["access"] == std::to_string(access) && steam::Line().Host() == kMe);
         CHECK(g_mine.count("zenroom") == (access != steam::AC_Invite));
         g_queue.push_back({504, Entered(kRoom, 1)}); Run(0.1); CHECK(Ev().kind == -1);                                       // Steam tells the one who opened it as well
-        g_members.push_back(kFriend); CHECK(steam::Line().Members().size() == 2 && steam::Line().NameOf(kFriend) == "Friend");
+        g_members.push_back(kFriend); Run(0.4); CHECK(steam::Line().Members().size() == 2 && steam::Line().NameOf(kFriend) == "Friend");
         const int was = g_accepted; g_queue.push_back({1202, Bytes().N(kOther, 8).s}); Run(0.1); CHECK(g_accepted == was); g_queue.push_back({1202, Bytes().N(kFriend, 8).s}); Run(0.1); CHECK(g_accepted == was + 1);      // only the members
         CHECK(steam::Invite(kOther) && g_invited == kOther && steam::InviteWindow() && g_askedOverlay); g_overlay = false; CHECK(!steam::InviteWindow()); g_overlay = true;
         steam::Line().Send(kFriend, "abc", true); steam::Line().Send(kFriend, "de", false); CHECK(g_sent.size() == 2 && g_sent[0].how == 2 && g_sent[1].how == 1 && g_sent[0].channel == 7 && g_sent[0].d == "abc" && g_sent[1].to == kFriend); g_sent.clear();
@@ -109,7 +112,9 @@ int main() {
     CHECK(!steam::Stats().own && g_frames == 0); g_game = false; Run(12); CHECK(steam::Stats().own && g_frames > 0);
     g_data = {{"zen", std::to_string(net::kProto)}}; const int fr = g_freed; g_silent = true; CHECK(steam::Join(kRoom)); Post(g_lastCall); Run(0.2); CHECK(steam::Room() == kRoom && g_freed > fr && !g_held); g_silent = false; while (Ev().kind != -1) {}
     // ---- the room disappears
-    g_members.clear(); Run(0.1); CHECK(!steam::Room() && Ev().kind == steam::EV_Left && !g_mine.count("zenroom"));
+    g_asked = 0; for (int i = 0; i < 1000; ++i) steam::Line().Host(), steam::Line().Members(); CHECK(g_asked == 0); Run(1); CHECK(g_asked <= 5 && steam::Size() == net::kMostPlayers);      // Steam is not asked every time
+    { auto p = steam::PictureOf(kFriend); CHECK(p && p->w == 2 && p->h == 2 && p->rgba.size() == 16 && p->rgba[5] == 9 && !steam::PictureOf(kOther)); }
+    g_members.clear(); Run(0.4); CHECK(!steam::Room() && Ev().kind == steam::EV_Left && !g_mine.count("zenroom"));
     printf("steam: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;
 }

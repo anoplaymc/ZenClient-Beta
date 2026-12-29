@@ -52,9 +52,15 @@ namespace {
     X(bool, ReadPacket, "SteamAPI_ISteamNetworking_ReadP2PPacket", (void*, void*, uint32_t, uint32_t*, uint64_t*, int)) \
     X(bool, AcceptLine, "SteamAPI_ISteamNetworking_AcceptP2PSessionWithUser", (void*, uint64_t)) \
     X(bool, CloseLine, "SteamAPI_ISteamNetworking_CloseP2PSessionWithUser", (void*, uint64_t))
+// ---- not needed to play together: the pictures of the accounts
+#define STEAM_EXTRA(X) \
+    X(int, Avatar, "SteamAPI_ISteamFriends_GetMediumFriendAvatar", (void*, uint64_t)) \
+    X(bool, ImageSize, "SteamAPI_ISteamUtils_GetImageSize", (void*, int, uint32_t*, uint32_t*)) \
+    X(bool, ImageData, "SteamAPI_ISteamUtils_GetImageRGBA", (void*, int, uint8_t*, int))
 struct Api {
 #define X(ret, name, exp, args) ret (*name) args = nullptr;
     STEAM_API(X)
+    STEAM_EXTRA(X)
 #undef X
 } f;
 
@@ -67,7 +73,7 @@ struct JoinAsked { uint64_t room, who; };
 struct LineAsked { uint64_t who; };
 struct GamePlayed { uint64_t game; uint32_t ip; uint16_t port, query; uint64_t room; };
 static_assert(sizeof(Message) == 24 && sizeof(LobbyCreated) == 16 && sizeof(LobbyEntered) == 24 && sizeof(GamePlayed) == 24 && offsetof(GamePlayed, room) == 16);
-enum { CB_JoinAsked = 333, CB_Invited = 503, CB_Entered = 504, CB_Created = 513, CB_CallDone = 703, CB_LineAsked = 1202, CB_LineFailed = 1203 };
+enum { CB_JoinAsked = 333, CB_Invited = 503, CB_Entered = 504, CB_Members = 506, CB_Created = 513, CB_CallDone = 703, CB_LineAsked = 1202, CB_LineFailed = 1203 };
 constexpr int kChannel = 7;                         // the game itself does not talk to anybody; a channel of our own all the same
 
 struct Raw { int kind; std::string data; uint64_t call; bool failed; };
@@ -83,6 +89,17 @@ double g_now = 0, g_callAt = 0, g_quiet = 0; long long g_last = -1; int g_ticks 
 Id g_room = 0, g_want = 0; bool g_creating = false; int g_access = 0;
 std::deque<Event> g_events;
 double g_askAt = -100;
+// Every question to Steam goes to another program and back, and the game asks hundreds of times a second who the host is
+// (PlayerPrefs.GetInt in the eyes of the enemies). So the answers are kept and refreshed four times a second.
+Id g_host = 0; std::vector<Id> g_list; double g_listAt = -100, g_meAt = -100; int g_limit = net::kMostPlayers;
+bool g_on = false;
+void LookRoom() {
+    g_listAt = g_now; g_list.clear(); g_host = 0;
+    if (!g_room) return;
+    void* r = f.SteamRooms(); const int n = std::min(f.MemberCount(r, g_room), net::kMostPlayers);
+    for (int i = 0; i < n; ++i) if (Id id = f.MemberAt(r, g_room, i)) g_list.push_back(id);
+    g_host = f.Owner(r, g_room);
+}
 
 const char* Str(const char* s) { return s ? s : ""; }
 void Look(int pipe, const Message& m) {
@@ -96,7 +113,7 @@ void Look(int pipe, const Message& m) {
         g_call = 0; g_raw.push_back(std::move(r));
         return;
     }
-    if (m.kind == CB_JoinAsked || m.kind == CB_Invited || m.kind == CB_Entered || m.kind == CB_LineAsked || m.kind == CB_LineFailed)
+    if (m.kind == CB_JoinAsked || m.kind == CB_Invited || m.kind == CB_Entered || m.kind == CB_Members || m.kind == CB_LineAsked || m.kind == CB_LineFailed)
         g_raw.push_back({m.kind, std::string((const char*)m.data, m.size), 0, false});
 }
 template <typename T> bool As(const Raw& r, T& out) { if (r.data.size() < sizeof(T)) return false; memcpy(&out, r.data.data(), sizeof(T)); return true; }
@@ -131,6 +148,7 @@ void Entered(Id room, uint32_t answer) {
     if (answer != 1) { LOG("net: the room said %u", answer); Say(EV_Failed, 0, room, Answer(answer)); return; }
     if (mine) {
         f.SetData(r, room, "zen", std::to_string(net::kProto).c_str()); f.SetData(r, room, "ver", ZEN_VERSION); f.SetData(r, room, "access", std::to_string(g_access).c_str());
+        f.SetData(r, room, "size", std::to_string(g_limit).c_str());
     } else {
         const std::string have = Str(f.GetData(r, room, "zen"));
         if (have != std::to_string(net::kProto)) {
@@ -139,8 +157,9 @@ void Entered(Id room, uint32_t answer) {
             return;
         }
         g_access = std::clamp(atoi(Str(f.GetData(r, room, "access"))), 0, 2);
+        if (const int n = atoi(Str(f.GetData(r, room, "size"))); n >= 2 && n <= net::kMostPlayers) g_limit = n; else g_limit = net::kMostPlayers;
     }
-    g_room = room;
+    g_room = room; LookRoom();
     LOG("net: in the room, owner %d, %d inside, access %d", f.Owner(r, room) == g_me, f.MemberCount(r, room), g_access);
     Tell(); Say(EV_Entered, 0, room);
 }
@@ -158,6 +177,7 @@ void Handle(const Raw& r) {
     switch (r.kind) {
     case CB_Entered: { LobbyEntered d; if (As(r, d)) Entered(d.room, d.answer); break; }
     case CB_Invited: { LobbyInvited d; if (As(r, d) && (uint32_t)(d.game & 0xFFFFFF) == g_app) Say(EV_Invited, d.who, d.room, net::CleanText(Str(f.FriendName(f.SteamFriends(), d.who)), 32)); break; }
+    case CB_Members: g_listAt = -100; break;         // somebody came or went
     case CB_JoinAsked: { JoinAsked d; if (As(r, d)) Say(EV_Accepted, d.who, d.room); break; }
     case CB_LineAsked: { LineAsked d; if (As(r, d)) { const bool in = Member(d.who); if (in) f.AcceptLine(f.SteamLine(), d.who); LOG("net: line asked, member %d", in); } break; }
     case CB_LineFailed: LOG("net: a line did not open, error %d", r.data.size() > 8 ? (int)(uint8_t)r.data[8] : -1); break;
@@ -167,12 +187,9 @@ void Handle(const Raw& r) {
 class SteamWire : public net::Wire {
 public:
     Id Me() const override { return g_me; }
-    Id Host() const override { return g_room ? f.Owner(f.SteamRooms(), g_room) : 0; }
+    Id Host() const override { return g_room ? g_host : 0; }
     std::vector<Id> Members() const override {
-        std::vector<Id> v; if (!g_room) return v;
-        void* r = f.SteamRooms(); const int n = std::min(f.MemberCount(r, g_room), net::kMostPlayers);
-        for (int i = 0; i < n; ++i) if (Id id = f.MemberAt(r, g_room, i)) v.push_back(id);
-        return v;
+        return g_room ? g_list : std::vector<Id>();
     }
     std::string NameOf(Id id) const override { return Str(f.FriendName(f.SteamFriends(), id)); }
     void Send(Id to, const std::string& d, bool sure) override { f.SendPacket(f.SteamLine(), to, d.data(), (uint32_t)d.size(), sure ? 2 : 1, kChannel); }
@@ -200,12 +217,16 @@ bool Attach(Finder find, std::string& missing) {
 #define X(ret, name, exp, args) if (!(f.name = reinterpret_cast<ret (*) args>(find(exp))) && missing.empty()) missing = exp;
     STEAM_API(X)
 #undef X
+#define X(ret, name, exp, args) f.name = reinterpret_cast<ret (*) args>(find(exp));
+    STEAM_EXTRA(X)
+#undef X
     g_ok = missing.empty();
     if (!g_ok) { g_state = net::SS_NoSteam; g_why = "Эта версия Steam API не подходит"; }
     return g_ok;
 }
 void* NextTarget() { return reinterpret_cast<void*>(f.NextCallback); }
 int State() { return g_state; }
+int Size() { return g_limit; }
 std::string Why() { return g_why; }
 std::string MyName() { return g_name; }
 Id Room() { return g_room; }
@@ -224,8 +245,8 @@ void Tick(double now) {
         g_me = f.MyId(f.SteamUser()); g_app = f.AppId(f.SteamUtils());
         LOG("net: Steam is here, app %u, logged on %d, overlay %d", g_app, f.LoggedOn(f.SteamUser()), f.OverlayOn(f.SteamUtils()));
     }
-    g_name = net::CleanText(Str(f.PersonaName(f.SteamFriends())), 32);
-    const bool on = f.LoggedOn(f.SteamUser());
+    if (now - g_meAt > 1) { g_meAt = now; g_on = f.LoggedOn(f.SteamUser()); g_name = net::CleanText(Str(f.PersonaName(f.SteamFriends())), 32); }
+    const bool on = g_on;
     g_state = on ? net::SS_Ready : net::SS_Offline; g_why = on ? "" : "Steam не в сети";
     if (on && !g_told) { g_told = true; Tell(); }
 
@@ -258,7 +279,10 @@ void Tick(double now) {
         g_creating = false; g_want = 0; LOG("net: no answer from Steam"); Say(EV_Failed, 0, 0, "Steam не ответил за 20 секунд");
     }
     // ---- thrown out, or the connection was lost for long
-    if (g_room && f.MemberCount(f.SteamRooms(), g_room) <= 0) { LOG("net: the room is gone"); g_room = 0; Tell(); Say(EV_Left, 0, 0, "Связь с комнатой потеряна"); }
+    if (g_room && now - g_listAt > 0.25) {
+        LookRoom();
+        if (g_list.empty()) { LOG("net: the room is gone"); g_room = 0; Tell(); Say(EV_Left, 0, 0, "Связь с комнатой потеряна"); }
+    }
 }
 
 static void Ask(uint64_t call, int expect) { std::lock_guard<std::mutex> lk(g_m); g_call = call; g_expect = expect; g_callAt = g_now; }
@@ -267,7 +291,7 @@ bool Create(int access, int size) {
     Leave();
     static const int kType[] = {1, 0, 2};           // friends only, private, public
     g_access = std::clamp(access, 0, 2);
-    const uint64_t c = f.CreateLobby(f.SteamRooms(), kType[g_access], std::clamp(size, 2, net::kMostPlayers));
+    const uint64_t c = f.CreateLobby(f.SteamRooms(), kType[g_access], g_limit = std::clamp(size, 2, net::kMostPlayers));
     if (!c) return false;
     g_creating = true; Ask(c, CB_Created);
     return true;
@@ -291,13 +315,13 @@ void Leave() {
 bool Invite(Id who) { return g_room && f.InviteUser(f.SteamRooms(), g_room, who); }
 bool InviteWindow() { if (!g_room || !f.OverlayOn(f.SteamUtils())) return false; f.InviteDialog(f.SteamFriends(), g_room); return true; }
 
-std::vector<net::FriendView> Friends() {
-    std::vector<net::FriendView> v;
-    if (g_state != net::SS_Ready) return v;
+bool Friends(std::vector<net::FriendView>& out, int most) {
+    static std::vector<net::FriendView> v; static int at = -1, n = 0; static bool ask = false;
+    if (g_state != net::SS_Ready) { at = -1; out.clear(); return true; }
     void* fr = f.SteamFriends(); constexpr int kPlain = 4;       // k_EFriendFlagImmediate
-    const int n = std::min(f.FriendCount(fr, kPlain), 1000);
-    const bool ask = g_now - g_askAt > 10; if (ask) g_askAt = g_now;
-    for (int i = 0; i < n; ++i) {
+    if (at < 0) { at = 0; v.clear(); n = std::min(f.FriendCount(fr, kPlain), 1000); ask = g_now - g_askAt > 10; if (ask) g_askAt = g_now; }
+    for (const int end = std::min(n, at + most); at < end; ++at) {
+        const int i = at;
         net::FriendView x; x.id = f.FriendAt(fr, i, kPlain); if (!x.id) continue;
         x.name = net::CleanText(Str(f.FriendName(fr, x.id)), 32);
         const int st = f.FriendState(fr, x.id); x.state = st <= 0 || st == 7 ? 0 : st == 1 || st == 5 || st == 6 ? 1 : 2;
@@ -310,10 +334,21 @@ std::vector<net::FriendView> Friends() {
         }
         v.push_back(std::move(x));
     }
+    if (at < n) return false;
+    at = -1;
     std::sort(v.begin(), v.end(), [](auto& a, auto& b) {
         auto w = [](auto& x) { return x.room ? 0 : x.zen ? 1 : x.here ? 2 : x.state == 1 ? 3 : x.state == 2 ? 4 : 5; };
         return w(a) != w(b) ? w(a) < w(b) : a.name < b.name;
     });
-    return v;
+    out = std::move(v); v.clear();
+    return true;
+}
+std::shared_ptr<const net::Picture> PictureOf(Id who) {
+    if (g_state != net::SS_Ready || !f.Avatar || !f.ImageSize || !f.ImageData) return nullptr;
+    const int h = f.Avatar(f.SteamFriends(), who); uint32_t w = 0, t = 0;
+    if (h <= 0 || !f.ImageSize(f.SteamUtils(), h, &w, &t) || !w || !t || w > 256 || t > 256) return nullptr;      // Steam has not loaded it yet
+    auto p = std::make_shared<net::Picture>(); p->w = (int)w; p->h = (int)t; p->rgba.resize((size_t)w * t * 4);
+    if (!f.ImageData(f.SteamUtils(), h, p->rgba.data(), (int)p->rgba.size())) return nullptr;
+    return p;
 }
 } // namespace steam

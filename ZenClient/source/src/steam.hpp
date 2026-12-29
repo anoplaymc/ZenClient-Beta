@@ -29,7 +29,9 @@ void Leave();
 Id Room();
 bool Invite(Id who);
 bool InviteWindow();                                // the overlay of Steam; false: it is not there
-std::vector<net::FriendView> Friends();
+int Size();                                         // how many the room holds
+bool Friends(std::vector<net::FriendView>& out, int most);      // the list, at most so many of them in one call; true: it is complete
+std::shared_ptr<const net::Picture> PictureOf(Id who);          // nullptr: there is none, or not yet
 bool Take(Event& e);
 net::Wire& Line();
 struct Counts { long long seen = 0; bool own = false; };      // how often the queue was asked; own: the queue is emptied here

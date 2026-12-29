@@ -60,9 +60,15 @@ int main() {
       int missed = 0; for (size_t i = 0; i < c.size(); ++i) if (c[i] != '-') { std::string d = c; d[i] = d[i] == '7' ? '8' : '7'; missed += RoomOf(d) != 0 && RoomOf(d) != 0x0186000012345678ull; } T(missed <= 1); }
     T(!RoomOf("")); T(!RoomOf("абв")); T(!RoomOf("ZZZZ-ZZZZ")); T(CodeOf(5).empty());
     // ---- movement
-    { Track t; for (int i = 0; i < 20; ++i) t.Push(i * 0.066, {i * 0.2f, 0, 0}, 3.1f + i * 0.02f);
+    { Track t; for (int i = 0; i < 20; ++i) t.Push(i * 0.066, (uint32_t)(i * 66), {i * 0.2f, 0, 0}, 3.1f + i * 0.02f);
       P3 p; float y, prev = -1; bool smooth = true; for (double q = 0.2; q < 1.3; q += 0.016) { t.At(q, p, y); if (p.x < prev || (prev >= 0 && p.x - prev > 0.12f)) smooth = false; prev = p.x; } T(smooth); T(std::fabs(t.Speed() - 3.f) < 0.3f);
-      t.Push(2, {50, 0, 0}, 0); t.At(2, p, y); T(p.x == 50); }
+      t.Push(2, 2000, {50, 0, 0}, 0); t.At(2, p, y); T(p.x == 50); }
+    // an enemy at 6 units a second over a bad line: messages come 20 to 170 ms late, every tenth is lost. No jumps, no steps back
+    for (int seed = 1; seed < 6; ++seed) { srand(seed); Track t; Glide g; std::vector<std::pair<double, int>> q; for (int i = 0; i < 400; ++i) if (rand() % 10) q.push_back({i * 0.05 + 0.02 + (rand() % 150) / 1000.0, i}); std::sort(q.begin(), q.end());
+      size_t at = 0; int last = -1; float prev = -1, most = 0, back = 0; for (double n = 0; n < 19; n += 1 / 60.0) { for (; at < q.size() && q[at].first <= n; ++at) if (q[at].second > last) { last = q[at].second; t.Push(n, (uint32_t)(last * 50 + 4000000000u), {last * 0.3f, 0, 0}, 0); }
+        P3 p; float y; if (!t.At(n, p, y)) continue; g.To(p, y, 1 / 60.f); if (n > 4 && prev >= 0) { most = std::max(most, p.x - prev); back = std::max(back, prev - p.x); } prev = p.x; }
+      T(most < 0.16f && back <= 0.001f && t.Lag() < 0.5 - 4000000000.0 / 1000 * 0); if (most >= 0.16f || back > 0.001f) printf("  step %.3f back %.3f\n", most, back); }
+    { Glide g; P3 p{0, 0, 0}; float y = 0; g.To(p, y, 0.016f); p = {1, 0, 0}; g.To(p, y, 0.016f); T(p.x < 0.2f); for (int i = 0; i < 60; ++i) { p = {1, 0, 0}; g.To(p, y, 0.016f); } T(std::fabs(p.x - 1) < 0.01f); p = {30, 0, 0}; g.To(p, y, 0.016f); T(p.x == 30); }
     // ---- two players, a bad network
     srand(5);
     { Net net; net.in = {1, 2}; net.host = 1; net.loss = 25; net.delay = 0.12;
@@ -86,7 +92,7 @@ int main() {
       net.in.push_back(3); Man c(net, 3); Go(net, {&a, &b, &c}, 3); T(c.s.run.id == 78); c.s.Ready(78); Go(net, {&a, &b, &c}, 1); T(c.flags[1] == 1 && c.flags[2] == 1);
       // ---- the host goes away: another one is the host, the run goes on
       net.in = {2, 3}; net.host = 2; Go(net, {&b, &c}, 1); T(b.s.IsHost() && b.s.run.id == 78 && b.Count(NK_Left) == 1 && b.Count(NK_Host) == 1);
-      b.s.Tell(Flag(7, 1)); FoeState f[kFoes]; f[1].on = true; b.s.Foes(f); Go(net, {&b, &c}, 1); T(c.flags[7] == 1); T(c.s.foes[1].on);
+      b.s.Tell(Flag(7, 1)); FoeState f[kFoes]; f[1].on = true; for (int i = 0; i < 8; ++i) { b.s.Foes(f); Go(net, {&b, &c}, 0.12); } T(c.flags[7] == 1); T(c.s.foes[1].on);
       net.in = {2}; Go(net, {&b, &c}, 1); T(b.s.members.empty() && c.s.members.empty() && !c.s.run.id); }
     // ---- strangers and damaged messages
     { Net net; net.in = {1, 2}; net.host = 1; Man a(net, 1), b(net, 2); Go(net, {&a, &b}, 2); a.s.Begin(MakeRun(5)); a.s.Ready(5); b.s.Ready(5); Go(net, {&a, &b}, 1);

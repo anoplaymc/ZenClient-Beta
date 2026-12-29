@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_set>
@@ -13,7 +14,7 @@
 namespace net {
 using world::P3;
 using Id = uint64_t;
-inline constexpr int kProto = 2;                                // another number: the two clients do not understand each other
+inline constexpr int kProto = 3;                               // another number: the two clients do not understand each other
 inline constexpr int kMostPlayers = 4;
 inline constexpr int kFoes = 3;                                 // Granny, Grandpa, the spider mother
 
@@ -71,8 +72,10 @@ Id RoomOf(const std::string& code);                             // 0: not a code
 struct Look { uint8_t shape = 0; uint8_t col[3] = {68, 222, 140}; };                      // shape: what is on the head
 enum PoseFlag { PF_Crouch = 1, PF_Hidden = 2, PF_Dead = 4, PF_Paused = 8, PF_Moving = 16, PF_SeenG = 32, PF_SeenD = 64, PF_SeenM = 128 };
 struct Pose { P3 p; float yaw = 0; uint8_t flags = 0, held = 255, day = 0; };             // p: the soles; Seen: Granny / Grandpa / the spider mother sees them
-struct FoeState { bool on = false, chase = false; P3 p; float yaw = 0; std::string anim; Id target = 0; };
-enum EventKind { WE_Door, WE_Flag, WE_Call, WE_ItemGone, WE_ItemDrop, WE_Escape, WE_Wake, WE_Count };      // Wake: a guest has woken the spider mother
+struct FoeState { bool on = false, chase = false; P3 p; float yaw = 0; std::string anim; Id target = 0; float pace = 1; bool busy = false; };      // pace: how fast the animation runs; busy: with somebody he has caught, or asleep
+// Wake: a guest has woken the spider mother; Caught: somebody is caught (idx: by whom, 255 by the house itself; p, v: where that enemy stands and looks; name: its animation);
+// Noise: a noise in the house of a guest that enemy idx would go to
+enum EventKind { WE_Door, WE_Flag, WE_Call, WE_ItemGone, WE_ItemDrop, WE_Escape, WE_Wake, WE_Caught, WE_Noise, WE_Count };
 struct Event {
     uint64_t uid = 0;
     int kind = WE_Door, idx = 0;                                // flag, call, exit; a door and the owner of a flag are found by p, where it stood in the morning; ItemDrop: 0 an item, 1 the freeze trap, 2 the poison trap
@@ -84,14 +87,23 @@ struct Run { uint32_t id = 0; int seed = 0, rules = RB_All; std::vector<std::pai
 // ---- where somebody is between two messages
 class Track {
 public:
-    void Push(double now, P3 p, float yaw);
+    // sent: the clock of the sender in milliseconds. The messages come unevenly; laid out by the time they were sent, the way stays even.
+    void Push(double now, uint32_t sent, P3 p, float yaw);
     bool At(double now, P3& p, float& yaw) const;               // a little in the past, so that there is something to move between
     float Speed() const;
-    void Clear() { s.clear(); }
-    static constexpr double kDelay = 0.12;
+    void Clear() { s.clear(); began = false; }
+    double Lag() const { return lag; }
+    static constexpr double kDelay = 0.10;                      // on an even connection; on an uneven one as much more as it needs
 private:
     struct S { double t; P3 p; float yaw; };
     std::deque<S> s;
+    bool began = false; uint32_t last = 0;
+    double clock = 0, fast = 0, late = 0, lag = 0;              // fast: my clock minus theirs for the quickest message; lag: my clock minus the moment that is shown
+};
+// Takes the edge off a correction: the place jumps, what is seen slides there. A real jump stays one.
+struct Glide {
+    P3 want, off; float yaw = 0, turn = 0, pace = 4; bool on = false;
+    void To(P3& p, float& yaw, float dt);
 };
 
 struct Member {
@@ -131,7 +143,7 @@ public:
     uint32_t mine = 0;                                          // the run my house belongs to
     FoeState foes[kFoes]; Track foeTrack[kFoes]; double foesAt = -10;   // from the host
     std::vector<Event> log;                                     // everything that has changed in this run
-    static constexpr double kRate = 15, kBeat = 1.0;
+    static constexpr double kRate = 20, kBeat = 1.0;
     size_t sent = 0, got = 0, bad = 0;
 private:
     void Read(const Packet& p);
@@ -175,8 +187,12 @@ struct MemberView { Id id = 0; std::string name, version; bool me = false, host 
 struct Figure { std::string name; P3 p; float yaw = 0; uint8_t flags = 0; int held = -1; Look look; bool solid = false; float k = 1; };      // solid: a body of the game stands there; k: the size, 1 is a man of 1.8
 struct PingView { P3 p; std::string name; uint8_t col[3] = {255, 255, 255}; double until = 0; };
 struct ChatLine { std::string name, text; uint8_t col[3] = {255, 255, 255}; double at = 0; bool mine = false, sys = false; };
+struct Picture { int w = 0, h = 0; std::vector<uint8_t> rgba; };                 // of an account of Steam
 struct Shared {
     std::mutex m;
+    int rev = 0;                                                // of the members, the friends and the pictures
+    bool wantFriends = false;                                   // the interface shows the list
+    int size = 4; Id meId = 0; std::map<Id, std::shared_ptr<const Picture>> pictures;
     int steam = SS_Wait; std::string why, me;
     bool room = false, host = false, busy = false; Id roomId = 0; int access = 0; std::string code;
     std::vector<MemberView> members; std::vector<FriendView> friends; std::vector<ChatLine> chat; int chatRev = 0;

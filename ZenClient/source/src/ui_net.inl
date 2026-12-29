@@ -6,17 +6,21 @@ struct NetView {                             // a copy for this frame, so that n
     bool room = false, host = false, busy = false, run = false, inRun = false, starting = false, waits = false, able = true, differs = false, foes = false;
     net::Id roomId = 0, inviteRoom = 0; double clock = 0;
     std::vector<net::MemberView> members; std::vector<net::FriendView> friends; std::vector<net::ChatLine> chat; std::vector<net::Figure> figures; std::vector<net::PingView> pings;
+    int rev = -1, size = 4; net::Id meId = 0; std::map<net::Id, std::shared_ptr<const net::Picture>> pictures;
 } g_nt;
-int g_netPage = 0;                           // 0 the room, 1 the chat, 2 the look, 3 the rules
+int g_netPage = 0;                           // 0 the room, 1 the chat, 2 the look, 3 the window of the party, 4 the rules
 char g_netCode[24] = "", g_netSay[340] = "", g_netFind[48] = "";
 bool g_chatOpen = false, g_chatFocus = false;      // the line over the game
 
+bool PartyWanted(); void PartyPage(); bool PartyChat();
 void NetRead() {
-    NetView& v = g_nt; std::lock_guard<std::mutex> lk(net::g_net.m); const auto& s = net::g_net;
+    const bool party = PartyWanted();
+    NetView& v = g_nt; std::lock_guard<std::mutex> lk(net::g_net.m); auto& s = net::g_net; s.wantFriends = party && g_cfg.partyOpen && g_cfg.partyFriends; v.size = s.size; v.meId = s.meId;
     v.steam = s.steam; v.why = s.why; v.me = s.me; v.room = s.room; v.host = s.host; v.busy = s.busy; v.roomId = s.roomId; v.access = s.access; v.code = s.code; v.run = s.run; v.inRun = s.inRun; v.starting = s.starting; v.waits = s.waits; v.able = s.able;
     v.differs = s.differs; v.foes = s.foes; v.inviteRoom = s.inviteRoom; v.inviteFrom = s.inviteFrom; v.shared = s.shared; v.clock = s.clock; v.figures = s.figures; v.pings = s.pings;
     if (v.chatRev != s.chatRev) { v.chatRev = s.chatRev; v.chat = s.chat; }
-    if (g_open || v.room) { v.members = s.members; v.friends = s.friends; }
+    if (!g_open && !v.room && !party) v.rev = -1;
+    else if (v.rev != s.rev) { v.rev = s.rev; v.members = s.members; v.friends = s.friends; v.pictures = s.pictures; }      // only when something is new
 }
 ImU32 NetCol(const uint8_t* c) { return RGBA(c[0], c[1], c[2]); }
 const char* const kNetAccess[] = {"Друзья Steam", "По приглашению", "По коду"};
@@ -110,7 +114,7 @@ void ChatLines(ImDrawList* dl, ImVec2 a, float w, float bottom, int rows, float 
 void DrawChat(ImVec2 disp) {
     const Config& c = g_cfg;
     if (g_chatOpen && (g_open || !g_nt.room || !g_menuOpen)) { g_chatOpen = false; if (!g_open) g_menuOpen = false; }
-    if (!g_nt.room || g_open || g_disclaimerOpen || (!g_chatOpen && (!c.netChatOn || c.cleanScreen))) return;
+    if (!g_nt.room || g_open || g_disclaimerOpen || (!g_chatOpen && (!c.netChatOn || c.cleanScreen || PartyChat()))) return;
     const float w = 420 * S * c.netChatScale, x = c.netChatPos & 2 ? disp.x - w - 22 * S : 22 * S; const bool top = c.netChatPos & 1;
     const float line = 40 * S, edge = top ? 70 * S : disp.y - 150 * S, sa = g_alpha; g_alpha = 1.f;
     ChatLines(ImGui::GetBackgroundDrawList(), ImVec2(x, edge + (top ? line + 8 * S : 0)), w, edge, c.netChatRows, c.netChatScale, g_chatOpen, top);
@@ -264,7 +268,7 @@ void RulesPage() {
     ToggleRow("nrdr", "Двери и ящики", "Открыл один — открыто у всех", &c.netDoors);
     ToggleRow("nrit", "Предметы", "Взятое исчезает у остальных, брошенное появляется", &c.netItems);
     ToggleRow("nrpz", "Замки и механизмы", "Главная дверь, машина, робот, логово паучихи, лифт, сауна", &c.netPuzzles);
-    ToggleRow("nrfo", "Гренни, Дед и паучиха", "Ходят одинаково у всех и охотятся на каждого", &c.netFoes);
+    ToggleRow("nrfo", "Гренни, Дед и паучиха", "Видят всех одинаково: держатся того, за кем гонятся, иначе ближайшего", &c.netFoes);
     ToggleRow("nres", "Побег на всех", "Сбежал один — сбежали все, кто в доме", &c.netEscape);
     Note("Изменения вступят в силу со следующего забега.");
     SectionLabel("ПОВЕДЕНИЕ");
@@ -280,9 +284,9 @@ void TabNet() {
     else { big = g_nt.inRun ? "Играете вместе" : "Комната открыта"; small = std::string(kNetAccess[std::clamp(g_nt.access, 0, 2)]) + (g_nt.host ? " · вы хост" : "") + (g_nt.shared ? " · общих событий: " + std::to_string(g_nt.shared) : ""); right = std::to_string(g_nt.members.size()); }
     NavHead(big, small, right, g_nt.room);
     InviteRow();
-    SegRow("ntpg", nullptr, &g_netPage, {"Комната", "Чат", "Вид", "Правила"});
+    SegRow("ntpg", nullptr, &g_netPage, {"Комната", "Чат", "Вид", "Окно", "Правила"});
     if (g_netPage == 0) { if (g_nt.steam == net::SS_Ready) RoomPage(); else Note("Комнаты и друзья берутся из Steam. Запустите игру при включённом Steam: ZenClient подключится сам.", true); }
-    else if (g_netPage == 1) ChatPage(); else if (g_netPage == 2) LookPage(); else RulesPage();
+    else if (g_netPage == 1) ChatPage(); else if (g_netPage == 2) LookPage(); else if (g_netPage == 3) PartyPage(); else RulesPage();
 }
 // The first tab: the way to a friend in one press.
 void HomeFriends() {

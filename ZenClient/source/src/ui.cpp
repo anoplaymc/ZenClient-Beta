@@ -7,6 +7,7 @@
 #include "log.hpp"
 #include "net.hpp"
 #include "blur.hpp"
+#include "picture.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_impl_dx11.h"
@@ -1201,6 +1202,7 @@ void TabClient() {
 #include "ui_hud.inl"
 #include "ui_timer.inl"
 #include "ui_net.inl"
+#include "ui_party.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1706,6 +1708,7 @@ void UiFrame(float dt) {
     ImVec2 disp = ImGui::GetIO().DisplaySize;
     DrawEsp(ImGui::GetBackgroundDrawList(), disp);
     DrawCustomUi(disp);
+    DrawParty(disp);
     DrawMenu(disp);
     DrawDisclaimer(disp);
     DrawWatermark(ImGui::GetForegroundDrawList(), disp);

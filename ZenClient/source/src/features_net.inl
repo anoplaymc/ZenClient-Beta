@@ -10,7 +10,7 @@ using world::P3;
 static_assert((int)nav::EX_Door == 0 && (int)nav::EX_Car == 1 && (int)nav::EX_Robot == 2 && (int)nav::EX_Spider == 3);      // the order of net::kExits
 net::Session ses(steam::Line());
 bool attached = false, inited = false, able = false;    // able: a run can be shared
-double now = 0, findAt = -10;
+double now = 0, findAt = -10; float step = 0;           // step: seconds since the last frame
 int nextSeed = 0, menuScene = -1, levelScene = -1;
 // ---- the level
 uint32_t levelH = 0, armed = 0;                         // armed: the run the level that is being loaded will belong to
@@ -18,7 +18,8 @@ bool armedHost = false, starting = false, pending = false, waits = false, based 
 double levelAt = 0, startAt = 0, calmAt = 0;
 bool dead = false, hidden = false, low = false;         // low: I crouch
 float tall = 3.4f, upright = 0;                         // from the soles to the eyes: people of this game are twice as high as they are in metres. Measured by Tick()
-float Size() { return tall / 1.67f; }                   // of the figures, whose eyes are at 1.67
+bool sizedOnce = false; float sized = 3.4f;                                     // the figures are built for this height: a step or a stoop is no reason to build them again
+float Size() { return sized / 1.67f; }                   // of the figures, whose eyes are at 1.67
 uint32_t readRun = 0;                                   // the run whose seed the level has asked for
 int Seed() { return ses.IsHost() && !(based && ses.run.id && !pz::leaving) ? nextSeed : ses.run.seed; }
 int applying = 0, inCall = 0, carried = 0, missed = 0, matched = 0;
@@ -148,10 +149,13 @@ float ReadFlag(int def, Il2CppObject* o) {
     }
     return il2::At<float>(o, f.off);
 }
-void FindSpots() {
+size_t spotTurn = 0;
+void FindSpots(bool all) {                              // not all: the objects of one class, the next time those of the next one
     std::map<void*, std::vector<Il2CppObject*>> found;
+    std::vector<void*> kinds; for (auto& f : flags) if (f.good && std::find(kinds.begin(), kinds.end(), f.k) == kinds.end()) kinds.push_back(f.k);
+    void* only = all || kinds.empty() ? nullptr : kinds[spotTurn++ % kinds.size()];
     for (int i = 0; i < (int)flags.size(); ++i) {
-        if (!flags[i].good) continue;
+        if (!flags[i].good || (only && flags[i].k != only)) continue;
         auto it = found.find(flags[i].k);
         if (it == found.end()) {
             it = found.emplace(flags[i].k, std::vector<Il2CppObject*>()).first;
@@ -240,6 +244,7 @@ struct Prefab { std::string name; uint32_t h; };
 std::vector<Prefab> prefabs;
 struct { int prefab = -1, number = -1, count = -1; void* spawn = nullptr; } I;
 Il2CppObject* (*i_Make)(Il2CppObject*, V3*, Quat*) = nullptr;
+Il2CppArray* (*i_Around)(int*, V3*, float, int, int) = nullptr;               // the colliders of some layers in a sphere
 int heldNow = -1; double dropAt = -10; int dropTries = 0; P3 dropFrom;
 
 void FreeThings() { for (auto& t : things) il2::GcFree(t.go); things.clear(); for (auto& p : prefabs) il2::GcFree(p.h); prefabs.clear(); late.clear(); }
@@ -249,7 +254,9 @@ void ScanThings(bool fresh) {
     if (g_itemLayer < 0) return;
     std::unordered_map<Il2CppObject*, int> known;
     for (int i = 0; i < (int)things.size(); ++i) if (Il2CppObject* go = il2::GcGet(things[i].go)) known[go] = i;
-    Il2CppArray* a = U::FindObjectsOfType(U::C.Collider);
+    // the physics knows the few things by their layer; without it all the thousands of colliders of the house have to be looked at
+    int scene = 0; V3 mid = To3(wr::me);
+    Il2CppArray* a = i_Around ? i_Around(&scene, &mid, 1000.f, 1 << g_itemLayer, 2) : U::FindObjectsOfType(U::C.Collider);
     for (int i = 0; i < il2::ArrayLen(a); ++i) {
         Il2CppObject* go = U::GameObjectOf((Il2CppObject*)a->items[i]);
         if (!go || U::Layer(go) != g_itemLayer) continue;
@@ -298,7 +305,7 @@ void WatchThings() {
     static const double kAt[] = {0.12, 0.45, 1.0, 1.8};
     const bool look = dropTries < 4 && now - dropAt < 3 && now - dropAt > kAt[dropTries];
     if (!look && now < itemT) return;
-    itemT = now + 1.0;
+    itemT = now + (i_Around ? 1.0 : 3.0);
     ScanThings(true);
     if (!look) return;
     ++dropTries;
@@ -364,15 +371,22 @@ void LeaveBehind(int held, P3 p) {
 }
 
 // ================================================================== Granny, Grandpa, the spider mother (2)
-struct FoeOff { int anim = -1, agent = -1, eyes = -1, walk = -1, run = -1, ray = -1, seeing = -1; const MethodInfo* sensor = nullptr; bool good = false; };
+struct FoeOff { int anim = -1, agent = -1, eyes = -1, reachBy = -1, ray = -1, seeing = -1, spot = -1, unseen = -1, keeps = -1, noise = -1, screen = -1, fear = -1;
+    const MethodInfo *sensor = nullptr, *stop = nullptr, *halt = nullptr, *again = nullptr, *hush = nullptr; bool good = false; };
 FoeOff F[net::kFoes];
 // missing: since when here and at the host it is not the same
-struct Puppet { bool on = false, tamed = false, hunting = false; std::string anim, told; double missing = 0, huntT = 0; float ownWalk = 0; net::Id target = 0; };
+// hunting: a friend is chased; target: who is chased, me too; seen, last: when and where everybody was seen; spot: what the chase runs to, own: what it runs to by itself
+// held: a friend is caught and the enemy stays there
+struct Puppet { bool on = false, tamed = false, hunting = false, held = false; std::string anim, told; double missing = 0, heldTill = 0, paceT = 0; net::Id target = 0, victim = 0; float pace = 1, paced = 1, heldYaw = 0; P3 heldAt;
+    std::map<net::Id, double> seen; std::map<net::Id, P3> last; uint32_t spot = 0, own = 0; net::Glide glide; };
 Puppet pup[net::kFoes];
+int catchBy = -1; double catchAt = -10, noiseT = 0;     // the enemy that has just caught me
+const MethodInfo *m_FindTag = nullptr, *m_SetTag = nullptr, *m_PlayAt = nullptr, *m_Pace = nullptr;
 void* animNow[net::kFoes] = {};                         // their Animation objects; what they were told to play
 const MethodInfo* m_Fade = nullptr;
 void (*o_Fade)(Il2CppObject*, Il2CppString*, float, int) = nullptr;
 bool (*o_Play)(Il2CppObject*, Il2CppString*, int) = nullptr;
+const MethodInfo *M_State = nullptr, *M_Speed = nullptr;      // the state of an animation, its speed
 void SeenAnim(Il2CppObject* a, Il2CppString* n) { for (int i = 0; i < net::kFoes; ++i) if (a && a == animNow[i] && n && !applying) pup[i].told = il2::ToUtf8(n); }
 void hk_Fade(Il2CppObject* a, Il2CppString* n, float len, int mode) { SeenAnim(a, n); o_Fade(a, n, len, mode); }
 bool hk_Play(Il2CppObject* a, Il2CppString* n, int mode) { SeenAnim(a, n); return o_Play(a, n, mode); }
@@ -395,60 +409,147 @@ void Release(int i, Il2CppObject* ai) {                 // the enemy thinks agai
     U::SetEnabled(ai, true);
     LOG("net: enemy %d is on its own", i);
 }
-void Calm(int i, Il2CppObject* ai) {                    // the host's enemy lets go of a friend
+void ClearFoe(int i) {
+    Puppet& p = pup[i];
+    if (Il2CppObject* o = il2::GcGet(p.spot); il2::Alive(o) && fb::destroy) fb::destroy(o, 0.f);
+    il2::GcFree(p.spot); il2::GcFree(p.own); p = {};
+}
+// The host's enemy lets go of a friend. chase: and goes on after me.
+void Calm(int i, Il2CppObject* ai, bool chase) {
     Puppet& p = pup[i];
     if (!p.hunting) return;
-    p.hunting = false; p.target = 0;
-    if (il2::Alive(ai) && p.ownWalk > 0) il2::At<float>(ai, F[i].walk) = p.ownWalk;
+    p.hunting = false;
+    if (!il2::Alive(ai)) return;
+    if (Il2CppObject* o = il2::GcGet(p.own); il2::Alive(o)) il2::At<Il2CppObject*>(ai, F[i].spot) = o;
+    if (!chase) il2::Invoke(F[i].stop, ai, nullptr);      // the game's own end of a chase: looks about, then goes on
 }
-// The nearest of the friends he sees.
-const net::Member* Prey(V3 at, int bit) {
-    const net::Member* prey = nullptr; float bd = 1e9f;
-    for (auto& [id, m] : ses.members) {
-        if (!m.ready || m.run != ses.run.id || !m.hasPose || now - m.seen > 3 || (m.pose.flags & (net::PF_Hidden | net::PF_Dead | net::PF_Paused)) || !(m.pose.flags & bit)) continue;
-        if (float d = world::Dist(m.pose.p, wr::To(at)); d < bd) { bd = d; prey = &m; }
+P3 EyeOf(P3 at) { return {at.x, at.y + tall * 0.9f, at.z}; }
+bool Touch(P3 at, float reach) {                        // so near that nobody has to look
+    const P3 me = wr::me;
+    return std::hypot(at.x - me.x, at.z - me.z) < reach && std::fabs(at.y - me.y) < 2.2f && Clear(EyeOf(at), {me.x, me.y + tall * (low ? 0.42f : 0.72f), me.z}, 0.45f);
+}
+bool SeesMe(int i, Il2CppObject* ai, P3 at) {           // the same question in every house, so that everybody is seen alike
+    Il2CppObject* ey = Ref(ai, F[i].eyes);
+    return (ey && F[i].seeing >= 0 && il2::At<bool>(ey, F[i].seeing)) || Touch(at, 4.5f);
+}
+const net::Member* Friend(net::Id id) {
+    auto it = ses.members.find(id); if (it == ses.members.end()) return nullptr;
+    const net::Member& m = it->second;
+    return m.ready && m.run == ses.run.id && m.hasPose && now - m.seen < 3 && !(m.pose.flags & (net::PF_Dead | net::PF_Paused)) ? &m : nullptr;
+}
+// Whom he is after. All are alike: he stays with the one he chases as long as the game would (memory: seconds without seeing them), takes the nearest one if
+// there is nobody, and changes over when somebody nearer comes into his sight. chasing: the game itself has him run after me.
+net::Id Choose(Puppet& p, P3 at, int bit, bool seesMe, bool chasing, double memory) {
+    const net::Id me = steam::Line().Me();
+    if (seesMe) p.seen[me] = now;
+    for (auto& [id, m] : ses.members) if (Friend(id) && !(m.pose.flags & net::PF_Hidden)) { if (m.pose.flags & bit) p.seen[id] = now; p.last[id] = m.pose.p; }      // hidden: where they went out of sight
+    auto place = [&](net::Id id, P3& o) { if (id == me) { o = wr::me; return !dead; } if (!Friend(id) || !p.last.count(id)) return false; o = p.last[id]; return true; };
+    net::Id cur = p.target; if (!cur && chasing) cur = me;
+    if (cur == me && !chasing && !seesMe) cur = 0;
+    if (cur && cur != me && now - p.seen[cur] > memory) cur = 0;
+    P3 c, q; if (cur && !place(cur, c)) cur = 0;
+    net::Id best = 0; float bd = 1e9f;
+    for (auto& [id, t] : p.seen) if (now - t < 0.35 && place(id, q)) if (float d = world::Dist(q, at); d < bd) { bd = d; best = id; }
+    if (best && best != cur && (!cur || bd < world::Dist(c, at) - 1.f)) cur = best;
+    return p.target = cur;
+}
+// He runs after a friend with the game's own chase: only the point it runs to is another one. The speed, the steps, the doors stay the game's.
+bool Hunt(int i, Il2CppObject* ai, P3 to, bool seesMe) {
+    Puppet& p = pup[i]; pvp::Foe& e = pvp::foes[i];
+    Il2CppObject* spot = il2::GcGet(p.spot);
+    if (!il2::Alive(spot)) {
+        il2::GcFree(p.spot); p.spot = 0;
+        spot = fb::createGo ? il2::New(U::C.GameObject) : nullptr; if (!spot) return false;
+        fb::createGo(spot, il2::Str("ZenClient Spot")); if (!il2::Alive(spot)) return false;
+        p.spot = il2::GcNew(spot);
     }
-    return prey;
+    Il2CppObject* t = U::AnyTransform(spot); if (!t) return false;
+    U::SetPos(t, V3{to.x, to.y + 0.1f, to.z});
+    if (!p.hunting) {
+        if (il2::At<bool>(ai, e.chasing)) il2::Invoke(F[i].stop, ai, nullptr);      // the music of my chase
+        il2::GcFree(p.own); p.own = il2::GcNew(Ref(ai, F[i].spot)); p.hunting = true;
+        LOG("net: enemy %d goes for a friend", i);
+    }
+    il2::At<Il2CppObject*>(ai, F[i].spot) = t;
+    il2::At<bool>(ai, e.chasing) = true;
+    il2::At<bool>(ai, e.walking) = il2::At<bool>(ai, e.idle) = il2::At<bool>(ai, e.searching) = il2::At<bool>(ai, e.sound) = false;
+    if (Il2CppObject* ey = Ref(ai, F[i].eyes); ey && F[i].unseen >= 0) il2::At<float>(ey, F[i].unseen) = 0;      // he does not see me, that is no reason to give up
+    if (Il2CppObject* sc = !seesMe && F[i].screen >= 0 && F[i].fear >= 0 ? Ref(ai, F[i].screen) : nullptr) il2::At<bool>(sc, F[i].fear) = false;      // the fear on the screen is not mine
+    return true;
 }
-void HostFoe(int i, Il2CppObject* go, Il2CppObject* ai, bool killed, net::FoeState& out) {
+void Fade(int i, Il2CppObject* ai, const std::string& name, float pace) {
+    Il2CppObject* an = Ref(ai, F[i].anim); if (!an || !m_Fade || name.empty()) return;
+    void* a[1] = {il2::Str(name.c_str())};
+    ++applying; il2::Invoke(m_Fade, an, a); --applying;
+    if (M_State && M_Speed) if (Il2CppObject* as = il2::Invoke(M_State, an, a)) { void* b[1] = {&pace}; il2::Invoke(M_Speed, as, b); }
+}
+float PaceOf(int i, Il2CppObject* ai) {                 // how fast the steps of the present animation are
     Puppet& p = pup[i];
-    out.on = go && ai && !killed && U::ActiveInHierarchy(go);
-    if (!out.on) { Calm(i, ai); return; }
-    Il2CppObject* t = U::TransformOf(ai); const V3 at = U::Pos(t), f = U::Forward(t);
-    pvp::Foe& e = pvp::foes[i];
-    const bool chase = il2::At<bool>(ai, e.chasing);
-    // ---- a friend is seen: he goes there the way he goes to a noise, at the speed of a chase
-    const net::Member* prey = chase || Frozen() ? nullptr : Prey(at, i ? net::PF_SeenD : net::PF_SeenG);
-    const bool can = !il2::At<bool>(ai, e.dying) && !il2::At<bool>(ai, e.caught) && !il2::At<bool>(ai, e.blind);
-    if (prey && can) {
-        if (!p.hunting) { p.ownWalk = il2::At<float>(ai, F[i].walk); p.hunting = true; p.huntT = 0; LOG("net: enemy %d goes for a friend", i); }
-        p.target = prey->id;
-        if (now >= p.huntT) {
-            p.huntT = now + 0.25;
-            il2::At<float>(ai, F[i].walk) = std::max(p.ownWalk, il2::At<float>(ai, F[i].run));
-            il2::At<V3>(ai, e.target) = V3{prey->pose.p.x, prey->pose.p.y + 0.1f, prey->pose.p.z};
-            il2::At<bool>(ai, e.walking) = true;
-            il2::At<bool>(ai, e.idle) = il2::At<bool>(ai, e.searching) = il2::At<bool>(ai, e.sound) = false;
-        }
-    } else Calm(i, ai);
-    out.chase = chase || p.hunting; out.target = chase ? steam::Line().Me() : p.target;
-    out.p = wr::To(at); out.yaw = std::atan2(f.x, f.z); out.anim = p.told;
+    if (now < p.paceT || p.told.empty()) return p.pace;
+    p.paceT = now + 0.1; Il2CppObject* an = Ref(ai, F[i].anim); if (!an || !M_State || !m_Pace) return p.pace;
+    void* a[1] = {il2::Str(p.told.c_str())}; Il2CppObject *as = il2::Invoke(M_State, an, a), *v = as ? il2::Invoke(m_Pace, as, nullptr) : nullptr;
+    if (v) if (const float x = il2::At<float>(v, 0x10); x > -10 && x < 10) p.pace = x;
+    return p.pace;
 }
-// Goes where the host says. False: nothing is known yet.
+void Tell(int i, Il2CppObject* ai, V3 at, V3 f, net::FoeState& out) { out.p = wr::To(at); out.yaw = std::atan2(f.x, f.z); out.anim = pup[i].told; out.pace = PaceOf(i, ai); }
+// ---- a friend is caught: the enemy stays with them, as they see it themselves
+constexpr double kHold = 4.5;
+void Hold(int i, Il2CppObject* ai, const net::Event& e, net::Id who) {
+    Puppet& p = pup[i];
+    if (!il2::Alive(ai)) return;
+    Calm(i, ai, true); p.seen.clear(); p.target = 0;
+    if (i < 2) il2::Invoke(F[i].halt, ai, nullptr);
+    else { U::SetEnabled(ai, false); if (Il2CppObject* ag = Ref(ai, F[i].agent)) U::SetEnabled(ag, false); }
+    p.held = true; p.heldTill = now + kHold; p.heldAt = e.p; p.heldYaw = e.v; p.victim = who; p.told = e.name; p.pace = 1; p.paceT = now + 0.3;
+    Fade(i, ai, e.name, 1);
+    LOG("net: enemy %d has caught a friend", i);
+}
+void EndHold(int i, Il2CppObject* ai) {
+    Puppet& p = pup[i];
+    if (!p.held) return;
+    p.held = false; p.victim = 0;
+    if (!il2::Alive(ai)) return;
+    if (i < 2) { if (!dead) { il2::Invoke(F[i].again, ai, nullptr); il2::At<bool>(ai, pvp::foes[i].searching) = true; } }      // a new day of the host sets him right by itself
+    else { if (Il2CppObject* ag = Ref(ai, F[i].agent)) { U::SetEnabled(ag, true); if (U::ActiveInHierarchy(U::GameObjectOf(ai))) U::AgentWarp(ag, U::Pos(U::TransformOf(ai))); } U::SetEnabled(ai, true); }
+}
+bool Held(int i, Il2CppObject* ai, net::FoeState& out) {
+    Puppet& p = pup[i];
+    if (!p.held) return false;
+    if (now >= p.heldTill) { EndHold(i, ai); return false; }
+    Il2CppObject* t = U::TransformOf(ai); U::SetPos(t, To3(p.heldAt));
+    if (fb::trSetRot) { Quat q{0, std::sin(p.heldYaw / 2), 0, std::cos(p.heldYaw / 2)}; fb::trSetRot(t, &q); }
+    out.p = p.heldAt; out.yaw = p.heldYaw; out.anim = p.told; out.pace = PaceOf(i, ai); out.busy = true; out.target = p.victim;
+    return true;
+}
+void HostFoe(int i, Il2CppObject* go, Il2CppObject* ai, bool killed, bool control, net::FoeState& out) {
+    Puppet& p = pup[i]; pvp::Foe& e = pvp::foes[i];
+    out.on = go && ai && !killed && U::ActiveInHierarchy(go);
+    if (!out.on) { p.held = false; Calm(i, ai, true); p.target = 0; return; }
+    if (Held(i, ai, out)) return;
+    Il2CppObject* t = U::TransformOf(ai); const V3 at = U::Pos(t);
+    const bool asleep = il2::At<bool>(ai, e.dying) || il2::At<bool>(ai, e.caught), can = !asleep && !il2::At<bool>(ai, e.blind) && !Frozen();
+    if (can) {
+        Il2CppObject* ey = Ref(ai, F[i].eyes); const P3 from = wr::To(at);
+        const bool sees = control && !hidden && !God() && !Invis() && SeesMe(i, ai, from);
+        const double memory = ey && F[i].keeps >= 0 ? std::clamp(il2::At<float>(ey, F[i].keeps), 3.f, 20.f) : 6.0;
+        const net::Id id = Choose(p, from, i ? net::PF_SeenD : net::PF_SeenG, sees, il2::At<bool>(ai, e.chasing) && !p.hunting, memory), me = steam::Line().Me();
+        if (!id || id == me || !Hunt(i, ai, p.last[id], sees)) Calm(i, ai, id == me);
+    } else { if (p.hunting) { Calm(i, ai, true); il2::At<bool>(ai, e.chasing) = false; } p.target = 0; }
+    out.chase = il2::At<bool>(ai, e.chasing); out.target = out.chase ? p.target : 0; out.busy = asleep;
+    Tell(i, ai, at, U::Forward(t), out);
+}// Goes where the host says. False: nothing is known yet.
 bool Follow(int i, Il2CppObject* ai, P3& at) {
     Puppet& p = pup[i]; const net::FoeState& s = ses.foes[i]; float yaw;
     if (!ses.foeTrack[i].At(now, at, yaw)) return false;
     p.tamed = true;
-    if (!p.on) { p.on = true; p.anim.clear(); LOG("net: enemy %d follows the host", i); }
+    if (!p.on) { p.on = true; p.anim.clear(); p.glide = {}; LOG("net: enemy %d follows the host", i); }
     if (U::Enabled(ai)) U::SetEnabled(ai, false);
     if (Il2CppObject* ag = Ref(ai, F[i].agent); ag && U::Enabled(ag)) U::SetEnabled(ag, false);
     Il2CppObject* t = U::TransformOf(ai);
+    p.glide.To(at, yaw, step);
     U::SetPos(t, To3(at));
     if (fb::trSetRot) { Quat q{0, std::sin(yaw / 2), 0, std::cos(yaw / 2)}; fb::trSetRot(t, &q); }
-    if (!s.anim.empty() && s.anim != p.anim) {
-        p.anim = s.anim;
-        if (Il2CppObject* an = Ref(ai, F[i].anim); an && m_Fade) { void* a[1] = {il2::Str(s.anim.c_str())}; ++applying; il2::Invoke(m_Fade, an, a); --applying; }
-    }
+    if (!s.anim.empty() && (s.anim != p.anim || std::fabs(s.pace - p.paced) > 0.02f)) { p.anim = s.anim; p.paced = s.pace; Fade(i, ai, s.anim, s.pace); }
     return true;
 }
 void GuestFoe(int i, Il2CppObject* ec, Il2CppObject* go, Il2CppObject* ai, bool killed, bool control, bool& sees) {
@@ -467,23 +568,22 @@ void GuestFoe(int i, Il2CppObject* ec, Il2CppObject* go, Il2CppObject* ai, bool 
     if (!U::ActiveSelf(go)) U::SetActive(go, true);
     P3 at;
     if (!Follow(i, ai, at)) return;
+    if (s.busy) return;                                 // he is with somebody else, or lies there asleep
+    if (Il2CppObject* ey = Ref(ai, F[i].eyes); ey && !U::Enabled(ey) && !il2::At<bool>(ai, e.dying)) U::SetEnabled(ey, true);      // the game shuts his eyes when he has caught me; only his own head would open them again
     // ---- does he see me, does he have me?
     if (!control || hidden || God() || Invis()) return;
-    const P3 me = wr::me; const float flat = std::hypot(at.x - me.x, at.z - me.z), up = std::fabs(at.y - me.y);
-    const P3 eye{at.x, at.y + tall * 0.9f, at.z}, mine{me.x, me.y + tall * (low ? 0.42f : 0.72f), me.z};
-    Il2CppObject* ey = Ref(ai, F[i].eyes);
-    sees = (ey && F[i].seeing >= 0 && il2::At<bool>(ey, F[i].seeing)) || (flat < 4.5f && up < 2.2f && Clear(eye, mine, 0.45f));
+    sees = SeesMe(i, ai, at);
     const float reach = std::clamp(il2::At<float>(ai, e.reach), 1.1f, 3.4f);      // 3.2 in the game itself
-    if (flat < reach && up < 2.2f && Clear(eye, mine, 0.45f) && F[i].sensor) {
-        il2::At<bool>(ai, F[i].ray) = true;
-        LOG("net: caught by enemy %d at %.1f m", i, flat);
+    if (Touch(at, reach) && F[i].sensor) {
+        il2::At<bool>(ai, F[i].ray) = true; catchBy = i; catchAt = now;
+        LOG("net: caught by enemy %d at %.1f", i, world::Dist(at, wr::me));
         il2::Invoke(F[i].sensor, ai, nullptr);
     }
 }
 // ---- the spider mother: she sleeps until somebody comes to her cellar, sees only those who have gone in and catches whom she touches
-struct { int go = -1, target = -1, running = -1, walking = -1, idle = -1, angry = -1, chasing = -1, hit = -1, eating = -1, close = -1, sc = -1, wAnim = -1, rAnim = -1, clip = -1, in = -1, mesh = -1, voice[3] = {-1, -1, -1}, hide = -1;
-    void *k = nullptr; const MethodInfo *grab = nullptr, *state = nullptr, *speed = nullptr, *mute = nullptr; } M;
-uint32_t momH = 0; bool woken = false; float momPace = 0;
+struct { int go = -1, target = -1, running = -1, walking = -1, idle = -1, angry = -1, chasing = -1, hit = -1, eating = -1, close = -1, sc = -1, in = -1, mesh = -1, voice[3] = {-1, -1, -1}, hide = -1;
+    void *k = nullptr; const MethodInfo *grab = nullptr, *mute = nullptr; } M;
+uint32_t momH = 0; bool woken = false;
 Il2CppObject* MomOf(Il2CppObject* go) {
     Il2CppObject* a = il2::GcGet(momH);
     if (il2::Alive(a)) return a;
@@ -503,22 +603,31 @@ void Wake(Il2CppObject* go, Il2CppObject* ai) {
     for (int off : M.voice) if (Il2CppObject* v = off >= 0 ? Ref(sc, off) : nullptr; v && M.mute) { bool on = true; void* a[1] = {&on}; il2::Invoke(M.mute, v, a); }
     LOG("net: the spider mother is awake");
 }
-void HostMom(Il2CppObject* go, Il2CppObject* ai, net::FoeState& out) {
+void HostMom(Il2CppObject* st, Il2CppObject* go, Il2CppObject* ai, bool control, net::FoeState& out) {
     Puppet& p = pup[2];
     out.on = go && ai && U::ActiveInHierarchy(go);
-    if (!out.on) { p.hunting = false; p.target = 0; return; }
-    Il2CppObject* t = U::TransformOf(ai); const V3 at = U::Pos(t), f = U::Forward(t);
-    const bool chase = il2::At<bool>(ai, M.chasing), can = !chase && !Frozen() && !il2::At<bool>(ai, M.hit) && !il2::At<bool>(ai, M.eating) && !il2::At<bool>(ai, M.angry);
-    if (const net::Member* prey = can ? Prey(at, net::PF_SeenM) : nullptr) {      // the way she runs to a point by herself
+    Il2CppObject* ey = ai ? Ref(ai, F[2].eyes) : nullptr;
+    auto eyes = [&](bool on) { if (ey && U::Enabled(ey) != on) U::SetEnabled(ey, on); };
+    if (!out.on) { p.hunting = p.held = false; p.target = 0; if (go && ai) eyes(true); return; }
+    if (Held(2, ai, out)) return;
+    Il2CppObject* t = U::TransformOf(ai); const V3 at = U::Pos(t); const P3 from = wr::To(at);
+    bool& chase = il2::At<bool>(ai, M.chasing);
+    const bool busy = il2::At<bool>(ai, M.hit) || il2::At<bool>(ai, M.eating), can = !busy && !Frozen() && !il2::At<bool>(ai, M.angry), mine = control && !God() && !Invis() && InCellar(ai) && !il2::At<bool>(st, M.hide);
+    const net::Id me = steam::Line().Me(); net::Id id = 0;
+    if (can) {
+        const float gap = world::Dist(from, wr::me);
+        const bool sees = mine && ((ey && U::Enabled(ey) && il2::At<bool>(ey, F[2].seeing)) || il2::At<bool>(ai, M.close) || (p.hunting && gap < 30 && Clear(EyeOf(from), {wr::me.x, wr::me.y + tall * 0.72f, wr::me.z}, 0.45f)));
+        id = Choose(p, from, net::PF_SeenM, sees, chase, 4.0);
+    } else p.target = 0;
+    if (id && id != me) {                               // the way she runs to a point by herself
         if (!p.hunting) LOG("net: the spider mother goes for a friend");
-        p.hunting = true; p.target = prey->id;
-        il2::At<V3>(ai, M.target) = V3{prey->pose.p.x, prey->pose.p.y + 0.1f, prey->pose.p.z};
+        p.hunting = true; eyes(false); chase = false; const P3 to = p.last[id];
+        il2::At<V3>(ai, M.target) = V3{to.x, to.y + 0.1f, to.z};
         il2::At<bool>(ai, M.running) = true; il2::At<bool>(ai, M.idle) = il2::At<bool>(ai, M.walking) = false;
-    } else { p.hunting = false; p.target = 0; }           // she runs to where they were last and looks about
-    out.chase = chase || p.hunting; out.target = chase ? steam::Line().Me() : p.target;
-    out.p = wr::To(at); out.yaw = std::atan2(f.x, f.z); out.anim = p.told;
-}
-void GuestMom(Il2CppObject* st, Il2CppObject* go, Il2CppObject* ai, bool control, bool& sees) {
+    } else if (p.hunting) { p.hunting = false; eyes(true); }                      // she runs to where they were last and looks about
+    out.chase = chase || p.hunting; out.target = out.chase ? p.target : 0; out.busy = busy;
+    Tell(2, ai, at, U::Forward(t), out);
+}void GuestMom(Il2CppObject* st, Il2CppObject* go, Il2CppObject* ai, bool control, bool& sees) {
     Puppet& p = pup[2]; const net::FoeState& s = ses.foes[2];
     if (!go || !ai || dead) { p.on = false; return; }        // the game shows the end by itself
     if (il2::At<bool>(ai, M.eating)) { p.on = false; if (now < calmAt + 1) return; il2::At<bool>(ai, M.eating) = false; }
@@ -531,23 +640,14 @@ void GuestMom(Il2CppObject* st, Il2CppObject* go, Il2CppObject* ai, bool control
     }
     p.missing = 0;
     if (!U::ActiveSelf(go)) Wake(go, ai);
-    P3 at; const bool fresh = !p.on; const std::string was = p.anim;
+    P3 at;
     if (!Follow(2, ai, at)) return;
-    // ---- her steps are as fast as she is
-    const float pace = il2::At<float>(ai, s.chase || ses.foeTrack[2].Speed() > 2.8f ? M.rAnim : M.wAnim);
-    if (M.state && M.speed && (fresh || was != p.anim || pace != momPace)) {
-        Il2CppObject *an = Ref(ai, F[2].anim), *clip = Ref(ai, M.clip); momPace = pace;
-        if (an && clip && U::Name(clip) == p.anim) {
-            void* a[1] = {il2::Str(p.anim.c_str())}; float v = pace; void* b[1] = {&v};
-            if (Il2CppObject* as = il2::Invoke(M.state, an, a)) il2::Invoke(M.speed, as, b);
-        }
-    }
     // ---- her eyes and the box around her work by themselves
-    if (!control || God() || Invis() || !InCellar(ai) || il2::At<bool>(st, M.hide)) return;
+    if (s.busy || !control || God() || Invis() || !InCellar(ai) || il2::At<bool>(st, M.hide)) return;
     Il2CppObject* ey = Ref(ai, F[2].eyes);
     const bool look = ey && il2::At<bool>(ey, F[2].seeing), close = il2::At<bool>(ai, M.close);
     sees = look || close;
-    if (look && close && !il2::At<bool>(ai, M.hit) && now > calmAt) { LOG("net: caught by the spider mother"); il2::Invoke(M.grab, ai, nullptr); }
+    if (look && close && !il2::At<bool>(ai, M.hit) && now > calmAt) { LOG("net: caught by the spider mother"); catchBy = 2; catchAt = now; il2::Invoke(M.grab, ai, nullptr); }
 }
 Il2CppObject* MomNow(Il2CppObject* st, Il2CppObject*& go) {
     go = nullptr; if (!F[2].good || !il2::Alive(st)) return nullptr;
@@ -557,6 +657,49 @@ Il2CppObject* MomNow(Il2CppObject* st, Il2CppObject*& go) {
 void ApplyWake() {
     Il2CppObject *go, *ai = MomNow(il2::GcGet(levelH), go);
     if (ses.IsHost() && go && ai && !U::ActiveSelf(go)) Wake(go, ai);
+}
+// ---- somebody is caught
+void TellCaught(Il2CppObject* st) {
+    net::Event e; e.kind = net::WE_Caught; e.idx = 255; e.p = wr::me;
+    Il2CppObject *ec = Ref(st, pvp::O.psEC), *mg = nullptr, *ais[net::kFoes] = {ec && pvp::ready ? pvp::AiOf(ec, pvp::foes[0]) : nullptr, ec && pvp::ready ? pvp::AiOf(ec, pvp::foes[1]) : nullptr, MomNow(st, mg)};
+    float bd = 7.f;
+    if (now - catchAt < 1) e.idx = catchBy;
+    else for (int i = 0; i < net::kFoes; ++i) if (ais[i] && F[i].good && il2::At<bool>(ais[i], i < 2 ? pvp::foes[i].caught : M.eating)) if (float d = world::Dist(At3(ais[i]), wr::me); d < bd) { bd = d; e.idx = i; }      // the other one is stopped by the game as well
+    if (e.idx < net::kFoes && ais[e.idx]) { Il2CppObject* t = U::TransformOf(ais[e.idx]); const V3 f = U::Forward(t); e.p = wr::To(U::Pos(t)); e.v = std::atan2(f.x, f.z); e.name = pup[e.idx].told; }
+    ses.Tell(e); LOG("net: told that I am caught, by %d", e.idx);
+}
+void ApplyCaught(const net::Event& e, net::Id who) {
+    Il2CppObject* st = il2::GcGet(levelH); if (!il2::Alive(st)) return;
+    static const int cry = il2::FieldOffset(k_PlayerStatus, "SoundHurt");
+    if (Il2CppObject* clip = m_PlayAt && cry >= 0 ? Ref(st, cry) : nullptr; il2::Alive(clip)) { V3 at = To3(e.p); float loud = 1; void* a[3] = {clip, &at, &loud}; il2::Invoke(m_PlayAt, nullptr, a); }
+    if (!ses.IsHost() || e.idx < 0 || e.idx >= net::kFoes || !F[e.idx].good || !Rule(net::RB_Foes)) return;
+    Il2CppObject *ec = Ref(st, pvp::O.psEC), *go = nullptr, *ai = nullptr;
+    if (e.idx == 2) ai = MomNow(st, go);
+    else if (ec && pvp::ready) { go = Ref(ec, pvp::foes[e.idx].go); ai = il2::At<bool>(ec, pvp::foes[e.idx].killed) ? nullptr : pvp::AiOf(ec, pvp::foes[e.idx]); }
+    if (go && ai && U::ActiveInHierarchy(go) && !(e.idx < 2 && !pup[e.idx].held && il2::At<bool>(ai, pvp::foes[e.idx].caught))) Hold(e.idx, ai, e, who);      // caught: he is busy with me
+}
+// ---- a noise in the house of a guest: the enemy at the host has to hear it
+void HearNoise(Il2CppObject* ec) {
+    if (now < noiseT || !m_FindTag) return;
+    noiseT = now + 0.25;
+    for (int i = 0; i < 2; ++i) {
+        Il2CppObject* ai = F[i].good && F[i].noise >= 0 && F[i].hush && pup[i].on ? pvp::AiOf(ec, pvp::foes[i]) : nullptr;
+        Il2CppObject* tag = ai ? Ref(ai, F[i].noise) : nullptr; if (!tag) continue;
+        void* a[1] = {tag}; Il2CppObject* o = il2::Invoke(m_FindTag, nullptr, a);
+        if (!il2::Alive(o)) continue;
+        net::Event e; e.kind = net::WE_Noise; e.idx = i; e.p = At3(o); ses.Tell(e);
+        ++applying; il2::Invoke(F[i].hush, ai, nullptr); --applying;               // heard: nobody else takes it away here
+    }
+}
+void ApplyNoise(const net::Event& e) {
+    if (!ses.IsHost() || e.idx < 0 || e.idx > 1 || !F[e.idx].good || F[e.idx].noise < 0 || !m_SetTag || !fb::createGo) return;
+    Il2CppObject* st = il2::GcGet(levelH); Il2CppObject* ec = il2::Alive(st) ? Ref(st, pvp::O.psEC) : nullptr; Il2CppObject* ai = ec && pvp::ready ? pvp::AiOf(ec, pvp::foes[e.idx]) : nullptr;
+    Il2CppObject* tag = ai ? Ref(ai, F[e.idx].noise) : nullptr;
+    if (!tag || pup[e.idx].held || pup[e.idx].hunting || il2::At<bool>(ai, pvp::foes[e.idx].chasing)) return;
+    Il2CppObject* go = il2::New(U::C.GameObject); if (!go) return;
+    fb::createGo(go, il2::Str("ZenClient Noise")); if (!il2::Alive(go)) return;
+    U::SetPos(U::AnyTransform(go), To3(e.p)); void* a[1] = {tag}; il2::Invoke(m_SetTag, go, a);
+    if (fb::destroy) fb::destroy(go, 12.f);                                        // he takes it away himself when he has been there
 }
 uint8_t Enemies(Il2CppObject* st, bool control) {       // the bits of my pose
     uint8_t bits = 0;
@@ -569,23 +712,26 @@ uint8_t Enemies(Il2CppObject* st, bool control) {       // the bits of my pose
         Il2CppObject *go = Ref(ec, pvp::foes[i].go), *ai = pvp::AiOf(ec, pvp::foes[i]);
         const bool killed = il2::At<bool>(ec, pvp::foes[i].killed);
         animNow[i] = ai ? Ref(ai, F[i].anim) : nullptr;
-        if (host) { Release(i, ai); HostFoe(i, go, ai, killed, out[i]); }
-        else if (!fresh) Release(i, ai);
+        if (host) { Release(i, ai); HostFoe(i, go, ai, killed, control, out[i]); continue; }
+        EndHold(i, ai); Calm(i, ai, false);              // I was the host a moment ago
+        if (!fresh) Release(i, ai);
         else { bool sees = false; GuestFoe(i, ec, go, ai, killed, control, sees); if (sees) bits |= i ? net::PF_SeenD : net::PF_SeenG; }
     }
     if (F[2].good) {
         Il2CppObject *go, *ai = MomNow(st, go); animNow[2] = ai ? Ref(ai, F[2].anim) : nullptr;
-        if (host) { Release(2, ai); HostMom(go, ai, out[2]); }
+        if (host) { Release(2, ai); HostMom(st, go, ai, control, out[2]); }
         else if (!fresh) Release(2, ai);
         else { bool sees = false; GuestMom(st, go, ai, control, sees); if (sees) bits |= net::PF_SeenM; }
     }
-    if (host) ses.Foes(out);
+    if (host) ses.Foes(out); else if (fresh) HearNoise(ec);
     return bits;
 }
 void FreeFoes() {
     Il2CppObject* st = il2::GcGet(levelH); Il2CppObject* ec = il2::Alive(st) ? Ref(st, pvp::O.psEC) : nullptr;
-    for (int i = 0; i < 2; ++i) { Il2CppObject* ai = ec && pvp::ready ? pvp::AiOf(ec, pvp::foes[i]) : nullptr; Release(i, ai); Calm(i, ai); pup[i] = {}; animNow[i] = nullptr; }
-    Il2CppObject *go, *ai = MomNow(st, go); Release(2, ai); pup[2] = {}; animNow[2] = nullptr;
+    for (int i = 0; i < 2; ++i) { Il2CppObject* ai = ec && pvp::ready ? pvp::AiOf(ec, pvp::foes[i]) : nullptr; Release(i, ai); EndHold(i, ai); Calm(i, ai, false); ClearFoe(i); animNow[i] = nullptr; }
+    Il2CppObject *go, *ai = MomNow(st, go); Release(2, ai); EndHold(2, ai);
+    if (Il2CppObject* ey = ai && pup[2].hunting ? Ref(ai, F[2].eyes) : nullptr) U::SetEnabled(ey, true);
+    ClearFoe(2); animNow[2] = nullptr;
 }
 
 // ================================================================== the friends as they are seen
@@ -602,8 +748,8 @@ struct { void *mesh = nullptr, *filter = nullptr, *render = nullptr, *mat = null
     const MethodInfo *mMesh = nullptr, *mVerts = nullptr, *mTris = nullptr, *mNormals = nullptr, *mBounds = nullptr, *mSetMesh = nullptr, *mGetMat = nullptr, *mSetMat = nullptr;
     void (*copy)(Il2CppObject*, Il2CppObject*) = nullptr; bool (*has)(Il2CppObject*, int) = nullptr; void (*color)(Il2CppObject*, int, Color*) = nullptr; void (*tex)(Il2CppObject*, int, Il2CppObject*) = nullptr;
     void (*keyword)(Il2CppObject*, Il2CppString*) = nullptr; int (*prop)(Il2CppString*) = nullptr; bool ok = false; } B;
-struct Body { uint32_t go[BP_Count] = {}, mesh[BP_Count] = {}, mat[2] = {}; bool on = false, shown = false; net::Look look; float glow = -1, walk = 0, speed = 0, k = 1, wide = 1; double at = 0; };      // k: how many times bigger than drawn below
-std::map<net::Id, Body> bodies; bool noBodies = false;
+struct Body { uint32_t go[BP_Count] = {}, mesh[BP_Count] = {}, mat[2] = {}; bool on = false, shown = false; net::Look look; float glow = -1, walk = 0, speed = 0, k = 1, wide = 1, fall = 0; double at = 0; };      // k: how many times bigger than drawn below
+std::map<net::Id, Body> bodies; std::map<net::Id, net::Glide> glides; bool noBodies = false;
 Il2CppObject* NewMesh(const Shape& s) {
     Il2CppObject* o = il2::New(B.mesh); bool ok = false;
     if (!o) return nullptr;
@@ -632,17 +778,21 @@ void FreeBody(Body& b) {
     for (uint32_t h : b.mat) { Il2CppObject* o = il2::GcGet(h); if (il2::Alive(o) && fb::destroy) fb::destroy(o, 0.f); il2::GcFree(h); }
     b = Body();
 }
-void FreeBodies() { for (auto& [k, b] : bodies) FreeBody(b); bodies.clear(); }
+void FreeBodies() { for (auto& [k, b] : bodies) FreeBody(b); bodies.clear(); glides.clear(); }
+uint32_t plainH = 0;
 Il2CppObject* PlainMaterial() {                         // any material of the house that takes a colour
+    if (Il2CppObject* m = il2::GcGet(plainH); il2::Alive(m)) return m;            // looked for once in a house: there are thousands
+    il2::GcFree(plainH); plainH = 0;
+    auto keep = [](Il2CppObject* m) { if (m) plainH = il2::GcNew(m); return m; };
     Il2CppArray* a = U::FindObjectsOfType(U::C.Renderer); const int id = B.prop(il2::Str("_Color")), em = B.prop(il2::Str("_EmissionColor")); Il2CppObject* any = nullptr;
     for (int i = 0; i < il2::ArrayLen(a); ++i) {
         Il2CppObject* m = il2::Invoke(B.mGetMat, a->items[i], nullptr);
         if (!il2::Alive(m) || !B.has(m, id)) continue;
         const std::string n = U::Name(m);
-        if (n == "OldWood" || n == "WoodFine0072_3_S") return m;              // solid ones that were already used for figures
+        if (n == "OldWood" || n == "WoodFine0072_3_S") return keep(m);              // solid ones that were already used for figures
         if (!any && B.has(m, em)) any = m;
     }
-    return any;
+    return keep(any);
 }
 bool BuildBody(Body& b, const net::Look& l) {
     b.k = Size() * g_cfg.netTall; b.wide = g_cfg.netWide; b.at = now;
@@ -684,13 +834,16 @@ bool BuildBody(Body& b, const net::Look& l) {
     return true;
 }
 void ShowBody(Body& b, bool on) { if (b.on && b.shown != on) { b.shown = on; for (uint32_t h : b.go) if (Il2CppObject* go = il2::GcGet(h); il2::Alive(go)) U::SetActive(go, on); } }
-void MoveBody(Body& b, P3 p, float yaw, bool crouch, float dt, float speed) {
+void MoveBody(Body& b, P3 p, float yaw, bool crouch, bool down, float dt, float speed) {
     const float k = b.k;
+    b.fall += ((down ? 1.f : 0.f) - b.fall) * std::min(1.f, dt * (down ? 5.f : 12.f)); if (b.fall < 0.002f) b.fall = 0;      // caught: falls on the back and lies there
+    const float lie = -1.5f * b.fall, cl = std::cos(lie), sl = std::sin(lie);
     b.speed += (speed / k - b.speed) * std::min(1.f, dt * 10); b.walk += dt * std::clamp(b.speed * 3.2f, 0.f, 14.f);
     const float s = std::sin(yaw), c = std::cos(yaw), amp = std::clamp(b.speed / 3.f, 0.f, 1.f) * 0.6f, sw = std::sin(b.walk) * amp, low = crouch ? 0.42f : 0.f;
     auto put = [&](int part, float side, float y, float ahead, float swing) {
         Il2CppObject *go = il2::GcGet(b.go[part]), *t = il2::Alive(go) ? U::AnyTransform(go) : nullptr; if (!il2::Alive(t)) return;
-        U::SetPos(t, V3{p.x + (c * side * b.wide + s * ahead) * k, p.y + (y - low) * k, p.z + (c * ahead - s * side * b.wide) * k});
+        y -= low; { const float y0 = y; y = y0 * cl - ahead * sl + 0.16f * b.fall; ahead = y0 * sl + ahead * cl; } swing += lie;
+        U::SetPos(t, V3{p.x + (c * side * b.wide + s * ahead) * k, p.y + y * k, p.z + (c * ahead - s * side * b.wide) * k});
         const float sx = std::sin(swing / 2), cx = std::cos(swing / 2), sy = std::sin(yaw / 2), cy = std::cos(yaw / 2);
         Quat q{cy * sx, sy * cx, -sy * sx, cy * cx}; if (fb::trSetRot) fb::trSetRot(t, &q);
     };
@@ -704,16 +857,17 @@ std::vector<net::Figure> Figures(float dt) {
     for (auto& [id, m] : ses.members) {
         P3 p; float yaw;
         const bool here = Playing() && m.ready && m.run == ses.run.id && m.hasPose && now - m.seen < 6 && m.track.At(now, p, yaw);
-        const bool gone = m.pose.flags & (net::PF_Hidden | net::PF_Dead);
+        const bool down = m.pose.flags & net::PF_Dead, gone = !down && (m.pose.flags & net::PF_Hidden);
         auto b = bodies.find(id);
         if (!here) { if (b != bodies.end()) ShowBody(b->second, false); continue; }
+        glides[id].To(p, yaw, dt);
         net::Figure f; f.name = m.name; f.p = p; f.yaw = yaw; f.flags = m.pose.flags; f.held = m.pose.held < kGameItemCount ? m.pose.held : -1; f.look = m.look; f.k = Size() * g_cfg.netTall;
         const bool want = g_cfg.netFigure == 0 && B.ok && !noBodies && !gone;
         if (want && b != bodies.end() && (b->second.look.shape != m.look.shape || (now - b->second.at > 0.3 && (std::fabs(b->second.k / f.k - 1) > 0.02f || std::fabs(b->second.wide - g_cfg.netWide) > 0.02f)))) { FreeBody(b->second); bodies.erase(b); b = bodies.end(); }
         if (want && b == bodies.end()) { b = bodies.emplace(id, Body()).first; if (!BuildBody(b->second, m.look)) { FreeBody(b->second); bodies.erase(b); b = bodies.end(); noBodies = true; LOG("net: figures are drawn over the picture"); } }
         if (b != bodies.end()) {
             ShowBody(b->second, want);
-            if (want) { if (memcmp(b->second.look.col, m.look.col, 3) || b->second.glow != g_cfg.netGlow) Paint(b->second, m.look); MoveBody(b->second, p, yaw, m.pose.flags & net::PF_Crouch, dt, m.track.Speed()); f.solid = true; }
+            if (want) { if (memcmp(b->second.look.col, m.look.col, 3) || b->second.glow != g_cfg.netGlow) Paint(b->second, m.look); MoveBody(b->second, p, yaw, !down && (m.pose.flags & net::PF_Crouch), down, dt, down ? 0.f : m.track.Speed()); f.solid = true; }
         }
         v.push_back(std::move(f));
     }
@@ -725,7 +879,7 @@ void ForgetLevel() {
     FreeFoes(); FreeBodies(); FreeThings();
     for (auto& d : doors) { il2::GcFree(d.h); il2::GcFree(d.go); } doors.clear();
     for (auto& s : spots) il2::GcFree(s.h); spots.clear();
-    il2::GcFree(levelH); levelH = 0; levelScene = -1; based = false; heldNow = -1; dropAt = -10; missed = matched = 0; noBodies = false; dead = false; woken = false; momPace = 0; il2::GcFree(momH); momH = 0;
+    il2::GcFree(levelH); levelH = 0; levelScene = -1; based = false; heldNow = -1; dropAt = -10; missed = matched = 0; noBodies = false; dead = false; woken = false; catchAt = -10; il2::GcFree(plainH); plainH = 0; il2::GcFree(momH); momH = 0;
 }
 int NewSeed() { LARGE_INTEGER q; QueryPerformanceCounter(&q); uint32_t v = (uint32_t)q.QuadPart * 2654435761u; return 1 + (int)((v >> 8) % 999999); }
 // Presses the game's own button. False: not now, it is tried again.
@@ -763,7 +917,7 @@ void NewLevel(Il2CppObject* st) {
 void Base(Il2CppObject* st) {
     based = true;
     if (!ses.run.id || armed != ses.run.id || solo) return;
-    FindDoors(); FindSpots(); ScanThings(false);
+    FindDoors(); FindSpots(true); ScanThings(false);
     if (Il2CppObject* pick = Ref(st, items::O.pick)) FindPrefabs(pick);
     LOG("net: the house is ready, doors %zu, marks %zu, things %zu", doors.size(), spots.size(), things.size());
     waits = pending = false;
@@ -772,7 +926,7 @@ void Base(Il2CppObject* st) {
     Event(ses.IsHost() ? "Забег общий: друзья загружают тот же дом" : "Вы в одном доме с друзьями", TK_Success);
 }
 void Apply(const net::Event& e) {
-    const int bit = e.kind == net::WE_Door ? net::RB_Doors : e.kind == net::WE_ItemGone || e.kind == net::WE_ItemDrop ? net::RB_Items : e.kind == net::WE_Escape ? net::RB_Escape : e.kind == net::WE_Wake ? net::RB_Foes
+    const int bit = e.kind == net::WE_Door ? net::RB_Doors : e.kind == net::WE_ItemGone || e.kind == net::WE_ItemDrop ? net::RB_Items : e.kind == net::WE_Escape ? net::RB_Escape : e.kind == net::WE_Wake || e.kind == net::WE_Noise ? net::RB_Foes
         : e.kind == net::WE_Call && e.idx < (int)calls.size() && FoeCall(e.idx) ? net::RB_Foes : net::RB_Puzzles;
     if (!Playing() || !Rule(bit)) return;
     switch (e.kind) {
@@ -782,6 +936,7 @@ void Apply(const net::Event& e) {
     case net::WE_ItemGone: if (!TakeAway(e)) late.push_back({e, now + 5}); break;
     case net::WE_ItemDrop: ApplyDrop(e); break;
     case net::WE_Wake: ApplyWake(); break;
+    case net::WE_Noise: ApplyNoise(e); break;
     case net::WE_Escape: {
         if (e.idx < 0 || e.idx > 3) break;
         void* k = il2::Class(GAME, "", "Escapes"); Il2CppArray* a = U::FindObjectsOfType(k); const MethodInfo* m = il2::Method(k, net::kExits[e.idx], 0);
@@ -821,7 +976,13 @@ void Notes() {
         case net::NK_Stop: pending = waits = false; if (levelH) { FreeFoes(); FreeBodies(); } Event("Хост вышел в меню. Свой забег можно доиграть одному"); break;
         case net::NK_Host: Event(ses.IsHost() ? "Хост вышел: теперь комнату ведёте вы" : "Хост вышел: комнату ведёт " + (it != ses.members.end() ? it->second.name : std::string("другой игрок")), TK_Warning); break;
         case net::NK_Ready: Event(who + " в доме"); break;
-        case net::NK_Event: if (n.e.kind == net::WE_Escape) Event(who + ": побег " + net::kExitNames[std::clamp(n.e.idx, 0, 3)], TK_Success); Apply(n.e); break;
+        case net::NK_Event:
+            if (n.e.kind == net::WE_Caught) {
+                static const char* const kBy[] = {"Гренни поймала игрока ", "Дед поймал игрока ", "Паучиха поймала игрока "};
+                if (Playing()) { Event(n.e.idx >= 0 && n.e.idx < net::kFoes ? kBy[n.e.idx] + who : who + ": смерть в доме", TK_Warning); ApplyCaught(n.e, n.who); }
+                break;
+            }
+            if (n.e.kind == net::WE_Escape) Event(who + ": побег " + net::kExitNames[std::clamp(n.e.idx, 0, 3)], TK_Success); Apply(n.e); break;
         }
     }
 }
@@ -877,9 +1038,32 @@ void Do(int act, net::Id id, const std::string& text) {
         waits = false; pending = true; break;
     }
 }
+// The pictures of those who are shown, one in a frame.
+std::map<net::Id, std::shared_ptr<const net::Picture>> pictures; std::map<net::Id, double> askedAt; int listRev = 0;
+void Pictures(bool shown) {
+    if (!shown || steam::State() != net::SS_Ready || pictures.size() > 200) return;
+    auto need = [](net::Id id) { if (!id || pictures.count(id)) return false; auto it = askedAt.find(id); return it == askedAt.end() || now - it->second > 5; };
+    net::Id id = need(steam::Line().Me()) ? steam::Line().Me() : 0;
+    if (!id) for (auto& [k, m] : ses.members) if (need(k)) { id = k; break; }
+    if (!id) for (auto& f : friends) if (f.state && need(f.id)) { id = f.id; break; }
+    if (!id) return;
+    askedAt[id] = now;
+    if (auto p = steam::PictureOf(id)) { pictures[id] = p; ++listRev; }
+}
+// ---- what all this costs, for the log
+struct { double all = 0, net = 0, worst = 0, from = 0; int frames = 0; } cost;
+void Spent(double net, double all) {                    // milliseconds of one frame
+    if (!ses.InRoom()) { cost = {}; return; }
+    if (!cost.frames) cost.from = now;
+    ++cost.frames; cost.net += net; cost.all += all; cost.worst = std::max(cost.worst, all);
+    if (now - cost.from < 30) return;
+    LOG("net: %.0f fps; ZenClient takes %.2f ms of a frame (at worst %.1f), playing together %.2f ms of it; %s", cost.frames / (now - cost.from), cost.all / cost.frames, cost.worst, cost.net / cost.frames, Playing() ? "in the house" : "in the menu");
+    cost = {};
+}
 void Publish(float dt) {
     std::vector<net::Figure> fig = ses.InRoom() ? Figures(dt) : std::vector<net::Figure>();
     pings.erase(std::remove_if(pings.begin(), pings.end(), [](auto& p) { return p.until < now; }), pings.end());
+    static int sentRev = -1;
     const bool slow = now >= viewT; if (slow) viewT = now + 0.2;
     std::vector<net::MemberView> list;
     if (slow && ses.InRoom()) {
@@ -898,7 +1082,7 @@ void Publish(float dt) {
     if (s.chatRev != chatRev) { s.chatRev = chatRev; s.chat.assign(chat.begin(), chat.end()); }
     if (!slow) return;
     s.steam = steam::State(); s.why = steam::Why(); s.me = ses.name; s.room = ses.InRoom(); s.host = ses.IsHost(); s.busy = steam::Busy(); s.roomId = steam::Room(); s.access = access; s.code = net::CodeOf(steam::Room());
-    s.members = std::move(list); s.friends = friends; s.run = ses.run.id != 0; s.inRun = Playing(); s.starting = starting || pending; s.waits = waits; s.able = able; s.differs = missed >= 3 && missed > matched; s.foes = Playing() && Rule(net::RB_Foes);
+    s.members = std::move(list); s.size = steam::Size(); s.meId = steam::Line().Me(); ++s.rev; if (sentRev != listRev) { sentRev = listRev; s.friends = friends; s.pictures = pictures; } s.run = ses.run.id != 0; s.inRun = Playing(); s.starting = starting || pending; s.waits = waits; s.able = able; s.differs = missed >= 3 && missed > matched; s.foes = Playing() && Rule(net::RB_Foes);
     s.inviteRoom = inviteRoom; s.inviteFrom = inviteFrom; s.shared = carried;
 }
 
@@ -946,19 +1130,27 @@ void Resolve() {
     for (int i = 0; i < 2; ++i) {
         void *k = il2::Class(GAME, "", i ? "AI_Grandpa" : "AI_Granny"), *e = il2::Class(GAME, "", i ? "Eyes_Grandpa" : "Eyes_Granny"); FoeOff& f = F[i];
         if (!k) continue;
-        f.anim = il2::FieldOffset(k, "Anim"); f.agent = il2::FieldOffset(k, "Agent"); f.eyes = il2::FieldOffset(k, "EnemyVision"); f.walk = il2::FieldOffset(k, "Walk_Speed"); f.run = il2::FieldOffset(k, "Run_Speed"); f.ray = il2::FieldOffset(k, "PlayerTouchedRay");
+        f.anim = il2::FieldOffset(k, "Anim"); f.agent = il2::FieldOffset(k, "Agent"); f.eyes = il2::FieldOffset(k, "EnemyVision"); f.ray = il2::FieldOffset(k, "PlayerTouchedRay");
         f.seeing = e ? il2::FieldOffset(e, "Seeing") : -1; f.sensor = il2::Method(k, "SensorPlayer", 0);
-        f.good = f.anim >= 0 && f.agent >= 0 && f.eyes >= 0 && f.walk >= 0 && f.run >= 0 && f.ray >= 0 && f.sensor;
+        f.spot = il2::FieldOffset(k, "PlayerSpot"); f.noise = il2::FieldOffset(k, "NoiseObjectTag"); f.screen = il2::FieldOffset(k, "ScreenEffects"); if (void* sc = il2::Class(GAME, "", "ScreenEffects")) f.fear = il2::FieldOffset(sc, "NormalSee");
+        f.unseen = e ? il2::FieldOffset(e, "TimerStopVision") : -1; f.keeps = e ? il2::FieldOffset(e, "MaxVisionConvinced") : -1;
+        f.stop = il2::Method(k, "StopChase", 0); f.halt = il2::Method(k, "StopAI", 0); f.again = il2::Method(k, "ResetAIDecision", 0); f.hush = il2::Method(k, "MurderNoiseObjs", 0);
+        f.good = f.anim >= 0 && f.agent >= 0 && f.eyes >= 0 && f.ray >= 0 && f.spot >= 0 && f.sensor && f.stop && f.halt && f.again;
     }
     if (void *k = il2::Class(GAME, "", "AI_MomSpider"), *e = il2::Class(GAME, "", "Eyes_MomSpider"), *sc = il2::Class(GAME, "", "Enter_SC"); k && e && sc) {
         FoeOff& f = F[2]; bool ok = true; auto at = [&](int& o, void* c, const char* n) { o = il2::FieldOffset(c, n); if (o < 0) { ok = false; LOG("net: the spider mother has no %s", n); } };
         at(f.anim, k, "Anim"); at(f.agent, k, "Agent"); at(f.eyes, k, "Eyes"); at(f.seeing, e, "Seeing"); at(M.go, il2::Class(GAME, "", "EnemyController"), "MomSpider"); at(M.target, k, "CurrentTarget"); at(M.running, k, "RunningToPoint"); at(M.walking, k, "IsWalking"); at(M.idle, k, "IsIdle");
-        at(M.angry, k, "IsAngry"); at(M.chasing, k, "IsChasing"); at(M.hit, k, "IsHit"); at(M.eating, k, "IsEating"); at(M.close, k, "PlayerClose"); at(M.sc, k, "SC"); at(M.wAnim, k, "Walk_Anim"); at(M.rAnim, k, "Run_Anim"); at(M.clip, k, "WalkAnim");
+        at(M.angry, k, "IsAngry"); at(M.chasing, k, "IsChasing"); at(M.hit, k, "IsHit"); at(M.eating, k, "IsEating"); at(M.close, k, "PlayerClose"); at(M.sc, k, "SC");
         at(M.in, sc, "Entered_SC"); at(M.mesh, sc, "MomMesh"); at(M.voice[0], sc, "Mom1"); at(M.voice[1], sc, "Mom2"); at(M.voice[2], sc, "Mom3"); at(M.hide, il2::Class(GAME, "", "PlayerStatus"), "HidingFromMom");
-        M.k = k; M.grab = il2::Method(k, "MomCaughtPlayer", 0); M.state = il2::Method(an, "get_Item", 1); M.speed = il2::Method(il2::Class("UnityEngine.AnimationModule.dll", "UnityEngine", "AnimationState"), "set_speed", 1);
+        M.k = k; M.grab = il2::Method(k, "MomCaughtPlayer", 0);
         M.mute = il2::Method(il2::Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioSource"), "set_mute", 1);
         f.good = ok && M.grab;
     }
+    { void *as = il2::Class("UnityEngine.AnimationModule.dll", "UnityEngine", "AnimationState"), *au = il2::Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioSource");
+      M_State = il2::Method(an, "get_Item", 1); M_Speed = il2::Method(as, "set_speed", 1); m_Pace = il2::Method(as, "get_speed", 0); m_PlayAt = il2::Method(au, "PlayClipAtPoint", 3);
+      m_FindTag = il2::Method(U::C.GameObject, "FindWithTag", 1); m_SetTag = il2::Method(U::C.GameObject, "set_tag", 1); }
+    i_Around = reinterpret_cast<decltype(i_Around)>(il2::ResolveICall("UnityEngine.Physics::OverlapSphere_Internal_Injected(UnityEngine.PhysicsScene&,UnityEngine.Vector3&,System.Single,System.Int32,UnityEngine.QueryTriggerInteraction)"));
+    if (!i_Around) i_Around = reinterpret_cast<decltype(i_Around)>(il2::ResolveICall("UnityEngine.Physics::OverlapSphere_Internal_Injected"));
     i_RayTest = reinterpret_cast<decltype(i_RayTest)>(il2::ResolveICall("UnityEngine.PhysicsScene::Internal_RaycastTest_Injected(UnityEngine.PhysicsScene&,UnityEngine.Ray&,System.Single,System.Int32,UnityEngine.QueryTriggerInteraction)"));
     i_Ray = reinterpret_cast<decltype(i_Ray)>(il2::ResolveICall("UnityEngine.PhysicsScene::Internal_Raycast_Injected(UnityEngine.PhysicsScene&,UnityEngine.Ray&,System.Single,UnityEngine.RaycastHit&,System.Int32,UnityEngine.QueryTriggerInteraction)"));
     // ---- figures
@@ -974,8 +1166,8 @@ void Resolve() {
     B.prop = reinterpret_cast<decltype(B.prop)>(il2::ResolveICall("UnityEngine.Shader::PropertyToID(System.String)"));
     B.ok = B.mesh && B.filter && B.render && B.mat && B.v3 && B.i32 && B.mMesh && B.mVerts && B.mTris && B.mNormals && B.mBounds && B.mSetMesh && B.mGetMat && B.mSetMat && B.copy && B.has && B.color && B.tex && B.prop && fb::createGo && fb::addComp && fb::destroy && il2::HasArrays();
     able = pvp::ready && items::ready && pvp::o_GetInt1 && pvp::o_SetInt;
-    LOG("net: able=%d doors=%d flags=%d/%d calls=%d/%d things=%d%d%d%d order=%d/5 anim=%d%d enemies=%d%d%d ray=%d%d figures=%d", able, D.k != nullptr, nf, net::kFlagCount, nc, net::kCallCount, I.spawn != nullptr, I.count >= 0, I.prefab >= 0 && I.number >= 0, i_Make != nullptr,
-        nl, h1, h2, F[0].good, F[1].good, F[2].good, i_RayTest != nullptr, i_Ray != nullptr, B.ok);
+    LOG("net: able=%d doors=%d flags=%d/%d calls=%d/%d things=%d%d%d%d order=%d/5 anim=%d%d enemies=%d%d%d ray=%d%d figures=%d pace=%d%d%d noise=%d%d near=%d cry=%d", able, D.k != nullptr, nf, net::kFlagCount, nc, net::kCallCount, I.spawn != nullptr, I.count >= 0, I.prefab >= 0 && I.number >= 0, i_Make != nullptr,
+        nl, h1, h2, F[0].good, F[1].good, F[2].good, i_RayTest != nullptr, i_Ray != nullptr, B.ok, M_State != nullptr, M_Speed != nullptr, m_Pace != nullptr, m_FindTag != nullptr, m_SetTag != nullptr, i_Around != nullptr, m_PlayAt != nullptr);
 }
 void* Find(const char* name) { return reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"steam_api64.dll"), name)); }
 bool Wants() { return ses.InRoom(); }                   // the camera is needed for the names
@@ -983,7 +1175,7 @@ bool Wants() { return ses.InRoom(); }                   // the camera is needed 
 void Tick() {
     static const double freq = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (double)f.QuadPart; }();
     LARGE_INTEGER q; QueryPerformanceCounter(&q); const double t = q.QuadPart / freq; const float dt = now > 0 ? (float)std::min(t - now, 0.25) : 0.f;
-    now = t;
+    now = t; step = dt;
     if (g_inMenu && !g_inGame) menuScene = Scene();
     if (!attached) {
         if (now < findAt) return;
@@ -1025,15 +1217,15 @@ void Tick() {
     if (st && Playing()) {
         const bool ctl = wr::Control();
         const bool d = il2::At<bool>(st, off_killed) || (pvp::O.psJump >= 0 && il2::At<bool>(st, pvp::O.psJump));
-        if (d) { dead = true; calmAt = 1e18; }
+        if (d) { if (!dead) TellCaught(st); dead = true; calmAt = 1e18; }
         if (ctl && !d) { if (calmAt > 1e17) calmAt = now + 1.5; dead = false; }
         hidden = false; for (int off : pvp::O.psHide) if (off >= 0) hidden |= il2::At<bool>(st, off);
         Il2CppObject* pl = il2::GcGet(g_playerH); low = il2::Alive(pl) && off_crouched >= 0 && il2::At<bool>(pl, off_crouched);
         upright = ctl && !d && !low && !hidden ? upright + dt : 0;
-        if (Il2CppObject* cam = upright > 1 ? U::MainCamera() : nullptr) if (const float h = U::Pos(U::TransformOf(cam)).y - wr::me.y; h > 1.2f && h < 5.f) tall += (h - tall) * std::min(1.f, dt * 2);
+        if (Il2CppObject* cam = upright > 1 ? U::MainCamera() : nullptr) if (const float h = U::Pos(U::TransformOf(cam)).y - wr::me.y; h > 1.2f && h < 5.f) { tall += (h - tall) * std::min(1.f, dt * 2); if (upright > 3 && (!sizedOnce || std::fabs(tall - sized) > 0.25f)) { sizedOnce = true; sized = tall; } }
         if (now >= doorT) { doorT = now + 0.1; WatchDoors(); }
         if (now >= flagT) { flagT = now + 0.1; WatchFlags(); }
-        if (now >= seekT) { seekT = now + 4; FindSpots(); }
+        if (now >= seekT) { seekT = now + 0.7; FindSpots(false); }
         WatchThings(); ApplyLate();
         bits = Enemies(st, ctl && !dead);
         net::Pose p; p.p = wr::me; p.yaw = wr::yaw; p.held = heldNow < 0 ? 255 : (uint8_t)heldNow; p.day = (uint8_t)std::clamp(g_snap.day, 0, 9);
@@ -1043,7 +1235,9 @@ void Tick() {
     }
     // ---- the friends in Steam
     const bool looks = g_menuOpen && (g_cfg.tab == kTabNetId || g_cfg.tab == 0 || g_cfg.tab == kTabHomeId);
-    if (looks && now >= friendT) { friendT = now + 2.5; friends = steam::Friends(); }
+    bool shown; { std::lock_guard<std::mutex> lk(net::g_net.m); shown = net::g_net.wantFriends; }
+    if ((looks || shown) && now >= friendT && steam::Friends(friends, 8)) { friendT = now + 3; ++listRev; }      // a few at a time: every question to Steam costs
+    Pictures(looks || shown);
     if (inviteRoom && now - inviteAt > 180) inviteRoom = 0;
     Publish(dt);
 }

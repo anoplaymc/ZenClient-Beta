@@ -1308,6 +1308,9 @@ void MainTick() {
     if (frame == g_lastFrame) return;
     g_lastFrame = frame;
     float dt = std::min(U::DeltaTime(), 0.25f);
+    auto ticks = [] { LARGE_INTEGER q; QueryPerformanceCounter(&q); return q.QuadPart; };
+    static const double per = [] { LARGE_INTEGER q; QueryPerformanceFrequency(&q); return 1000.0 / q.QuadPart; }();
+    const long long began = ticks(); double shared = 0;
 
     RunMainQueue();
     pz::Watch(frame);
@@ -1340,7 +1343,7 @@ void MainTick() {
     wr::Tick(dt);
     gd::Tick();
     nv::Tick();
-    co::Tick();
+    { const long long at = ticks(); co::Tick(); shared = (ticks() - at) * per; }
     UpdateFreeze();
     UpdateGodUpkeep(dt);
     UpdateCustomUi(dt);
@@ -1364,6 +1367,7 @@ void MainTick() {
         g_snap.inGame = g_inGame;
     }
     DevTick(dt);
+    co::Spent(shared, (ticks() - began) * per);
 }
 
 // ---------------------------------------------------------------- movement (fly / noclip / speed)

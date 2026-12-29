@@ -75,16 +75,40 @@ Id RoomOf(const std::string& code) {
 
 // ---------------------------------------------------------------- movement
 static float Turn(float a) { while (a > 3.14159265f) a -= 6.2831853f; while (a < -3.14159265f) a += 6.2831853f; return a; }
-void Track::Push(double now, P3 p, float yaw) {
-    if (!s.empty() && world::Dist(s.back().p, p) > 4.f) s.clear();              // a jump is shown as a jump
-    if (!s.empty() && now <= s.back().t) return;
-    if (!s.empty() && now - s.back().t > 0.5) { const S was = s.back(); s.clear(); s.push_back({now - 0.1, was.p, was.yaw}); }     // stood still: no slow slide
-    s.push_back({now, p, yaw});
-    while (s.size() > 24) s.pop_front();
+void Track::Push(double now, uint32_t sent, P3 p, float yaw) {
+    if (began) { const int32_t d = (int32_t)(sent - last); if (d <= 0) return; clock += d / 1000.0; } else clock = 0;
+    last = sent;
+    const double took = now - clock;
+    if (!began) { began = true; fast = took; late = 0; lag = took + kDelay; }
+    fast = std::min(took, fast + 0.0005);                                        // creeps back: the clocks of two computers do not run quite alike
+    late = std::min(std::max(took - fast, late * 0.985), 0.35);                  // how late the late ones are
+    const double want = fast + kDelay + late;
+    if (std::fabs(want - lag) > 1) lag = want; else lag += std::clamp(want - lag, -0.003, 0.006);      // time runs a little slower or faster, nothing jumps
+    if (!s.empty()) {
+        const float way = world::Dist(s.back().p, p), dt = (float)(clock - s.back().t);
+        if (way > 3.f && way > 40.f * dt) s.clear();                             // a jump is shown as a jump
+        else if (dt > 0.6f) { const S was = s.back(); s.clear(); s.push_back({clock - 0.1, was.p, was.yaw}); }     // stood still: no slow slide
+    }
+    s.push_back({clock, p, yaw});
+    while (s.size() > 32) s.pop_front();
+}
+void Glide::To(P3& p, float& y, float dt) {
+    if (on) {
+        const float jump = world::Dist(want, p);
+        if (jump > 3.5f) { off = {}; turn = 0; }
+        else if (jump > 1.6f * pace * dt + 0.03f) {                                // more than the usual step: the rest of it comes little by little
+            const float k = 1 - pace * dt / jump; off = {off.x + (want.x - p.x) * k, off.y + (want.y - p.y) * k, off.z + (want.z - p.z) * k}; turn = Turn(turn + yaw - y);
+        }
+        if (dt > 0) pace += (std::min(jump / dt, 40.f) - pace) * std::min(1.f, dt * 5);
+        if (world::Dist(off, {}) > 3.5f) { off = {}; turn = 0; }
+    }
+    on = true; want = p; yaw = y;
+    const float k = std::exp(-9.f * dt); off = {off.x * k, off.y * k, off.z * k}; turn *= k;
+    p = {p.x + off.x, p.y + off.y, p.z + off.z}; y += turn;
 }
 bool Track::At(double now, P3& p, float& yaw) const {
     if (s.empty()) return false;
-    const double t = now - kDelay;
+    const double t = now - lag;
     if (t <= s.front().t) { p = s.front().p; yaw = s.front().yaw; return true; }
     for (size_t i = 1; i < s.size(); ++i) if (t < s[i].t) {
         const S &a = s[i - 1], &b = s[i]; const float k = (float)((t - a.t) / (b.t - a.t));
@@ -117,6 +141,7 @@ static bool Get(Reader& r, Event& e) {
     return r.ok && e.kind < WE_Count;
 }
 
+static uint32_t Ms(double now) { return (uint32_t)(uint64_t)(now * 1000); }
 void Session::All(const std::string& d, bool sure) { for (auto& [k, m] : members) if (m.fits) { wire.Send(k, d, sure); ++sent; } }
 void Session::Chat(const std::string& text) {
     const std::string t = CleanText(text, 160);
@@ -127,14 +152,14 @@ void Session::Ping(P3 p) { Writer w; w.U8(MS_Ping); w.P(p); All(w.s, true); }
 void Session::Move(const Pose& p) {
     if (now - moveAt < 1.0 / kRate) return;
     moveAt = now;
-    Writer w; w.U8(MS_Pose); w.U32(++moveSeq); w.U32(mine); w.P(p.p); w.F(p.yaw); w.U8(p.flags); w.U8(p.held); w.U8(p.day);
+    Writer w; w.U8(MS_Pose); w.U32(++moveSeq); w.U32(Ms(now)); w.U32(mine); w.P(p.p); w.F(p.yaw); w.U8(p.flags); w.U8(p.held); w.U8(p.day);
     All(w.s, false);
 }
 void Session::Foes(const FoeState (&f)[kFoes]) {
     if (!IsHost() || now - foeAt < 1.0 / kRate) return;
     foeAt = now;
-    Writer w; w.U8(MS_Foes); w.U32(++foeSeq); w.U32(run.id);
-    for (auto& x : f) { w.U8((uint8_t)(x.on | x.chase << 1)); w.P(x.p); w.F(x.yaw); w.Str(x.anim); w.U64(x.target); }
+    Writer w; w.U8(MS_Foes); w.U32(++foeSeq); w.U32(Ms(now)); w.U32(run.id);
+    for (auto& x : f) { w.U8((uint8_t)(x.on | x.chase << 1 | x.busy << 2)); w.P(x.p); w.F(x.yaw); w.Str(x.anim); w.F(x.pace); w.U64(x.target); }
     for (auto& [k, m] : members) if (m.fits && m.ready && m.run == run.id) { wire.Send(k, w.s, false); ++sent; }
 }
 void Session::SendRun(Id to) {
@@ -164,7 +189,7 @@ void Session::Ready(uint32_t id) {
 }
 void Session::Keep(const Event& e) {
     known.insert(e.uid);
-    if (e.kind == WE_Escape || e.kind == WE_Wake) return;
+    if (e.kind == WE_Escape || e.kind == WE_Wake || e.kind == WE_Caught || e.kind == WE_Noise) return;
     if (e.kind == WE_Call && (e.idx < 0 || e.idx >= kCallCount || !kCalls[e.idx].stays)) return;
     // only the last word about a door or a flag is worth keeping
     if (e.kind == WE_Door || e.kind == WE_Flag) log.erase(std::remove_if(log.begin(), log.end(), [&](auto& x) { return x.kind == e.kind && x.idx == e.idx && world::Dist(x.p, e.p) < 0.3f; }), log.end());
@@ -213,11 +238,11 @@ void Session::Read(const Packet& p) {
     if (!m.fits) return;
     switch (type) {
     case MS_Pose: {
-        const uint32_t seq = r.U32(), in = r.U32(); Pose q; q.p = r.P(); q.yaw = r.F(); q.flags = r.U8(); q.held = r.U8(); q.day = r.U8();
+        const uint32_t seq = r.U32(), sent = r.U32(), in = r.U32(); Pose q; q.p = r.P(); q.yaw = r.F(); q.flags = r.U8(); q.held = r.U8(); q.day = r.U8();
         if (!r.End()) { ++bad; return; }
         if (m.hasPose && (int32_t)(seq - m.seq) <= 0) return;   // an old one that was late
         m.seq = seq; m.hasPose = true; m.pose = q; m.run = in;
-        m.track.Push(now, q.p, q.yaw);
+        m.track.Push(now, sent, q.p, q.yaw);
         break;
     }
     case MS_Chat: {
@@ -261,12 +286,12 @@ void Session::Read(const Packet& p) {
         break;
     }
     case MS_Foes: {
-        const uint32_t seq = r.U32(), id = r.U32(); FoeState f[kFoes];
-        for (auto& x : f) { const int b = r.U8(); x.on = b & 1; x.chase = b & 2; x.p = r.P(); x.yaw = r.F(); x.anim = CleanText(r.Str(), 60); x.target = r.U64(); }
+        const uint32_t seq = r.U32(), sent = r.U32(), id = r.U32(); FoeState f[kFoes];
+        for (auto& x : f) { const int b = r.U8(); x.on = b & 1; x.chase = b & 2; x.busy = b & 4; x.p = r.P(); x.yaw = r.F(); x.anim = CleanText(r.Str(), 60); x.pace = std::clamp(r.F(), -10.f, 10.f); x.target = r.U64(); }
         if (!r.End()) { ++bad; return; }
         if (!fromHost || id != run.id || (foeSeen && (int32_t)(seq - foeSeen) <= 0)) return;
         foeSeen = seq; foesAt = now;
-        for (int i = 0; i < kFoes; ++i) { if (!f[i].on) foeTrack[i].Clear(); else foeTrack[i].Push(now, f[i].p, f[i].yaw); foes[i] = f[i]; }
+        for (int i = 0; i < kFoes; ++i) { if (!f[i].on) foeTrack[i].Clear(); else foeTrack[i].Push(now, sent, f[i].p, f[i].yaw); foes[i] = f[i]; }
         break;
     }
     case MS_Beat: { const uint32_t t = r.U32(); if (!r.End()) { ++bad; return; } Writer w; w.U8(MS_Echo); w.U32(t); wire.Send(p.from, w.s, false); ++sent; break; }
@@ -293,7 +318,7 @@ void Session::Tick(double t) {
         Note n; n.kind = NK_Left; n.who = it->first; n.text = it->second.name; notes.push_back(n);
         it = members.erase(it);
     }
-    if (host && host != h) { foesAt = -10; foeSeen = 0; foeSeq = 0; notes.push_back({NK_Host, h}); }
+    if (host && host != h) { for (auto& t : foeTrack) t.Clear(); foesAt = -10; foeSeen = 0; foeSeq = 0; notes.push_back({NK_Host, h}); }
     host = h;
     // ---- hello until it is answered, then the time of the way there and back
     for (auto& [k, m] : members) {

@@ -35,7 +35,7 @@ static std::set<std::string> g_names;
 static const char* Keep(const std::string& s) { return g_names.insert(s).first->c_str(); }
 static std::vector<Il2CppObject*> g_handles{nullptr};
 static std::map<std::string, int> g_calls;
-static std::function<void(const std::string&, Obj*)> g_invoke;
+static std::function<void(const std::string&, Obj*)> g_invoke; static Obj* g_tagged = nullptr;
 static void** g_args = nullptr;
 
 namespace il2 {
@@ -44,7 +44,7 @@ int FieldOffset(void*, const char* n) { return Off(n); }
 const MethodInfo* Method(void* k, const char* n, int) { static std::map<std::string, MethodInfo> m; std::string key = std::string((const char*)k) + "." + n; MethodInfo& i = m[key]; i.name = Keep(key); i.methodPointer = (void*)Keep(key + "/0"); return &i; }
 void* Fn(void* k, const char* n, int argc) { return (void*)Keep(std::string((const char*)k) + "." + n + "/" + std::to_string(argc)); }
 extern Obj* g_material; Obj* g_material = nullptr;
-Il2CppObject* Invoke(const MethodInfo* m, void* o, void** args, bool* ok) { g_args = args; if (ok) *ok = true; ++g_calls[m->name]; if (strstr(m->name, "get_sharedMaterial")) return Raw(g_material); if (g_invoke) g_invoke(m->name, Of(o)); return nullptr; }
+Il2CppObject* Invoke(const MethodInfo* m, void* o, void** args, bool* ok) { g_args = args; if (ok) *ok = true; ++g_calls[m->name]; if (strstr(m->name, "get_sharedMaterial")) return Raw(g_material); if (strstr(m->name, "FindWithTag")) return g_tagged ? Raw(g_tagged) : nullptr; if (g_invoke) g_invoke(m->name, Of(o)); return nullptr; }
 void* Unbox(Il2CppObject* o) { return o; }
 uint32_t GcNew(Il2CppObject* o) { g_handles.push_back(o); return (uint32_t)g_handles.size() - 1; }
 Il2CppObject* GcGet(uint32_t h) { return g_handles[h]; }
@@ -292,7 +292,7 @@ struct FakeWire : net::Wire {
 static FakeWire g_wireA(1, 2, g_toA, g_toB), g_wireB(2, 1, g_toB, g_toA);
 namespace steam {
 bool Attach(Finder, std::string&) { return true; } void* NextTarget() { return nullptr; } bool (*o_Next)(int, void*) = nullptr; bool hk_Next(int, void*) { return false; } void Tick(double) {} int State() { return net::SS_Ready; } std::string Why() { return ""; } std::string MyName() { return "Me"; }
-bool Busy() { return false; } bool Create(int, int) { return true; } bool Join(Id) { return true; } void Leave() { g_room = 0; g_together = false; } Id Room() { return g_room; } bool Invite(Id) { return true; } bool InviteWindow() { return true; } std::vector<net::FriendView> Friends() { return {}; }
+bool Busy() { return false; } bool Create(int, int) { return true; } bool Join(Id) { return true; } void Leave() { g_room = 0; g_together = false; } Id Room() { return g_room; } bool Invite(Id) { return true; } bool InviteWindow() { return true; } bool Friends(std::vector<net::FriendView>& v, int) { v.clear(); return true; } int Size() { return 4; } std::shared_ptr<const net::Picture> PictureOf(Id) { return nullptr; }
 bool Take(Event& e) { if (g_events.empty()) return false; e = g_events.front(); g_events.pop_front(); return true; } net::Wire& Line() { return g_wireA; }
 }
 namespace {
