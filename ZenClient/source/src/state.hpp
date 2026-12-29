@@ -192,7 +192,7 @@ struct Config {
     int netAccess = 0, netSize = 4; bool netAuto = true, netInvites = true, netToasts = true;       // access: steam::Access
     bool netDoors = true, netItems = true, netPuzzles = true, netFoes = true, netEscape = true;      // what the host shares
     int netHat = 0; bool netAccent = true; float netCol[3] = {0.27f, 0.87f, 0.55f};                  // how the friends see me
-    int netFigure = 0; float netGlow = 0.30f;      // 0 a body in the house, 1 drawn over the walls, 2 only the name
+    int netFigure = 0; float netGlow = 0.30f, netTall = 1.f, netWide = 1.f;      // 0 a body in the house, 1 drawn over the walls, 2 only the name
     bool netTag = true, netTagOwn = true, netTagDist = true, netTagItem = true, netTagState = true, netArrow = true; float netTagScale = 1.f, netTagFar = 60.f;
     float netPingTime = 8.f; bool netPingBeam = true;
     bool netChatOn = true, netChatBack = true; int netChatPos = 0, netChatRows = 6; float netChatTime = 9.f, netChatScale = 1.f, netChatAlpha = 0.85f;      // pos: bit 0 at the top, bit 1 on the right

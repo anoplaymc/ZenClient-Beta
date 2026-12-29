@@ -76,8 +76,8 @@ int main() {
       T(b.Count(NK_Start) == 1 && b.s.run.id == 77 && b.s.run.seed == 4242 && b.s.run.prefs.size() == 2); T(b.got.empty());        // his house is not loaded
       b.s.Ready(77); Go(net, {&a, &b}, 1); T(b.flags[3] == 1 && b.flags.count(4) && b.flags[4] == 0); T(b.got.size() == 2); T(a.s.members[2].ready); T(a.s.log.size() == 2 && b.s.log.size() == 2);
       b.s.Tell(Flag(5, 1)); Event it; it.kind = WE_ItemGone; it.name = "SafeKey"; it.p = {1, 1, 1}; b.s.Tell(it); Go(net, {&a, &b}, 1); T(a.flags[5] == 1); T(a.got.size() == 2 && a.got[1].name == "SafeKey");
-      Pose p; for (int i = 0; i < 120; ++i) { p.p = {i * 0.05f, 0, 0}; p.flags = PF_Moving; b.s.Move(p); FoeState f[2]; f[0].on = true; f[0].p = {5, 0, i * 0.02f}; f[0].anim = "Walk"; f[0].target = 2; a.s.Foes(f); Go(net, {&a, &b}, 1 / 60.0); }
-      T(a.s.members[2].hasPose && a.s.members[2].pose.p.x > 4); T(b.s.foes[0].on && b.s.foes[0].anim == "Walk" && b.s.foes[0].target == 2 && !b.s.foes[1].on); T(net.now - b.s.foesAt < 0.6);
+      Pose p; for (int i = 0; i < 120; ++i) { p.p = {i * 0.05f, 0, 0}; p.flags = PF_Moving; b.s.Move(p); FoeState f[kFoes]; f[0].on = true; f[0].p = {5, 0, i * 0.02f}; f[0].anim = "Walk"; f[0].target = 2; f[2].on = true; f[2].p = {1, 2, 3}; f[2].anim = "Crawl"; a.s.Foes(f); Go(net, {&a, &b}, 1 / 60.0); }
+      T(a.s.members[2].hasPose && a.s.members[2].pose.p.x > 4); T(b.s.foes[0].on && b.s.foes[0].anim == "Walk" && b.s.foes[0].target == 2 && !b.s.foes[1].on); T(b.s.foes[2].on && b.s.foes[2].p.z == 3 && b.s.foes[2].anim == "Crawl"); T(net.now - b.s.foesAt < 0.6);
       // his house again: the same run from the morning on, with everything that has been done
       b.got.clear(); b.s.Ready(0); a.s.Tell(Flag(6, 1)); Go(net, {&a, &b}, 0.5); T(b.got.empty()); b.s.Ready(77); Go(net, {&a, &b}, 1); T(b.got.size() == a.s.log.size()); T(b.flags[6] == 1);
       a.s.Stop(); Go(net, {&a, &b}, 1); T(b.Count(NK_Stop) == 1 && !b.s.run.id);
@@ -86,7 +86,7 @@ int main() {
       net.in.push_back(3); Man c(net, 3); Go(net, {&a, &b, &c}, 3); T(c.s.run.id == 78); c.s.Ready(78); Go(net, {&a, &b, &c}, 1); T(c.flags[1] == 1 && c.flags[2] == 1);
       // ---- the host goes away: another one is the host, the run goes on
       net.in = {2, 3}; net.host = 2; Go(net, {&b, &c}, 1); T(b.s.IsHost() && b.s.run.id == 78 && b.Count(NK_Left) == 1 && b.Count(NK_Host) == 1);
-      b.s.Tell(Flag(7, 1)); FoeState f[2]; f[1].on = true; b.s.Foes(f); Go(net, {&b, &c}, 1); T(c.flags[7] == 1); T(c.s.foes[1].on);
+      b.s.Tell(Flag(7, 1)); FoeState f[kFoes]; f[1].on = true; b.s.Foes(f); Go(net, {&b, &c}, 1); T(c.flags[7] == 1); T(c.s.foes[1].on);
       net.in = {2}; Go(net, {&b, &c}, 1); T(b.s.members.empty() && c.s.members.empty() && !c.s.run.id); }
     // ---- strangers and damaged messages
     { Net net; net.in = {1, 2}; net.host = 1; Man a(net, 1), b(net, 2); Go(net, {&a, &b}, 2); a.s.Begin(MakeRun(5)); a.s.Ready(5); b.s.Ready(5); Go(net, {&a, &b}, 1);

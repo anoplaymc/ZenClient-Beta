@@ -130,7 +130,7 @@ void Session::Move(const Pose& p) {
     Writer w; w.U8(MS_Pose); w.U32(++moveSeq); w.U32(mine); w.P(p.p); w.F(p.yaw); w.U8(p.flags); w.U8(p.held); w.U8(p.day);
     All(w.s, false);
 }
-void Session::Foes(const FoeState (&f)[2]) {
+void Session::Foes(const FoeState (&f)[kFoes]) {
     if (!IsHost() || now - foeAt < 1.0 / kRate) return;
     foeAt = now;
     Writer w; w.U8(MS_Foes); w.U32(++foeSeq); w.U32(run.id);
@@ -164,7 +164,7 @@ void Session::Ready(uint32_t id) {
 }
 void Session::Keep(const Event& e) {
     known.insert(e.uid);
-    if (e.kind == WE_Escape) return;
+    if (e.kind == WE_Escape || e.kind == WE_Wake) return;
     if (e.kind == WE_Call && (e.idx < 0 || e.idx >= kCallCount || !kCalls[e.idx].stays)) return;
     // only the last word about a door or a flag is worth keeping
     if (e.kind == WE_Door || e.kind == WE_Flag) log.erase(std::remove_if(log.begin(), log.end(), [&](auto& x) { return x.kind == e.kind && x.idx == e.idx && world::Dist(x.p, e.p) < 0.3f; }), log.end());
@@ -261,12 +261,12 @@ void Session::Read(const Packet& p) {
         break;
     }
     case MS_Foes: {
-        const uint32_t seq = r.U32(), id = r.U32(); FoeState f[2];
+        const uint32_t seq = r.U32(), id = r.U32(); FoeState f[kFoes];
         for (auto& x : f) { const int b = r.U8(); x.on = b & 1; x.chase = b & 2; x.p = r.P(); x.yaw = r.F(); x.anim = CleanText(r.Str(), 60); x.target = r.U64(); }
         if (!r.End()) { ++bad; return; }
         if (!fromHost || id != run.id || (foeSeen && (int32_t)(seq - foeSeen) <= 0)) return;
         foeSeen = seq; foesAt = now;
-        for (int i = 0; i < 2; ++i) { if (!f[i].on) foeTrack[i].Clear(); else foeTrack[i].Push(now, f[i].p, f[i].yaw); foes[i] = f[i]; }
+        for (int i = 0; i < kFoes; ++i) { if (!f[i].on) foeTrack[i].Clear(); else foeTrack[i].Push(now, f[i].p, f[i].yaw); foes[i] = f[i]; }
         break;
     }
     case MS_Beat: { const uint32_t t = r.U32(); if (!r.End()) { ++bad; return; } Writer w; w.U8(MS_Echo); w.U32(t); wire.Send(p.from, w.s, false); ++sent; break; }
@@ -391,7 +391,7 @@ const CallDef kCalls[] = {
     {"EnemyController", "GrannyDeathS", "GrannyKilled", false}, {"EnemyController", "GrandpaDeathS", "GrandpaKilled", false},      // told by features_pvp.inl, which has these two already
     {"EnemyController", "GrandpaDeathSBed", "GrandpaKilled", false}, {"EnemyController", "GrannyFrozeDeath", "GrannyKilled", false}, {"EnemyController", "GrandpaFrozeDeath", "GrandpaKilled", false},
     {"AI_Granny", "PepperHit", "PepperedEnemy", false}, {"AI_Grandpa", "PepperHit", "PepperedEnemy", false},
-    {"AI_Granny", "ShootDart", "IsDying", false}, {"AI_Grandpa", "ShootDart", "IsDying", false}, {"AI_Granny", "FrozenEnemy", "IsDying", false}, {"AI_Grandpa", "FrozenEnemy", "IsDying", false},
+    {"AI_Granny", "ShootDart", "IsDying", false}, {"AI_Grandpa", "ShootDart", "IsDying", false}, {"AI_Granny", "FrozenEnemy", "IsDying", false}, {"AI_Grandpa", "FrozenEnemy", "IsDying", false}, {"AI_MomSpider", "HitMom", "IsHit", false},
     {"Elevator", "AttemptUseElevator", nullptr, false}, {"Elevator", "DownNow", nullptr, false}, {"PushSecretDoorTrigger", "ClickButton", nullptr, true}, {"HandlePuzzles", "PullBookshelf", nullptr, true},
     {"CrowManage", "FillPlate", nullptr, true}, {"PrisondoorGranny", "GrannySmackDoor", nullptr, true}, {"AtticDoorManage", "OpenDoor", nullptr, false}, {"BackdoorManage", "OpenDoor", nullptr, false},
     {"MonitorSubBasement", "HitSwitch", nullptr, true}, {"PlankFall", "BreakPlank", nullptr, true}, {"GuillotineAnim", "Start1", nullptr, false}, {"ChargeBulb", "ZapIT", nullptr, true},

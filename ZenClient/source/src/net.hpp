@@ -13,8 +13,9 @@
 namespace net {
 using world::P3;
 using Id = uint64_t;
-inline constexpr int kProto = 1;                                // another number: the two clients do not understand each other
+inline constexpr int kProto = 2;                                // another number: the two clients do not understand each other
 inline constexpr int kMostPlayers = 4;
+inline constexpr int kFoes = 3;                                 // Granny, Grandpa, the spider mother
 
 // ---- who carries the messages. Everything is called from one thread.
 struct Packet { Id from = 0; std::string data; };
@@ -68,10 +69,10 @@ Id RoomOf(const std::string& code);                             // 0: not a code
 
 // ---- what is told
 struct Look { uint8_t shape = 0; uint8_t col[3] = {68, 222, 140}; };                      // shape: what is on the head
-enum PoseFlag { PF_Crouch = 1, PF_Hidden = 2, PF_Dead = 4, PF_Paused = 8, PF_Moving = 16, PF_SeenG = 32, PF_SeenD = 64 };
-struct Pose { P3 p; float yaw = 0; uint8_t flags = 0, held = 255, day = 0; };             // p: the soles; Seen: Granny / Grandpa sees them
+enum PoseFlag { PF_Crouch = 1, PF_Hidden = 2, PF_Dead = 4, PF_Paused = 8, PF_Moving = 16, PF_SeenG = 32, PF_SeenD = 64, PF_SeenM = 128 };
+struct Pose { P3 p; float yaw = 0; uint8_t flags = 0, held = 255, day = 0; };             // p: the soles; Seen: Granny / Grandpa / the spider mother sees them
 struct FoeState { bool on = false, chase = false; P3 p; float yaw = 0; std::string anim; Id target = 0; };
-enum EventKind { WE_Door, WE_Flag, WE_Call, WE_ItemGone, WE_ItemDrop, WE_Escape, WE_Count };
+enum EventKind { WE_Door, WE_Flag, WE_Call, WE_ItemGone, WE_ItemDrop, WE_Escape, WE_Wake, WE_Count };      // Wake: a guest has woken the spider mother
 struct Event {
     uint64_t uid = 0;
     int kind = WE_Door, idx = 0;                                // flag, call, exit; a door and the owner of a flag are found by p, where it stood in the morning; ItemDrop: 0 an item, 1 the freeze trap, 2 the poison trap
@@ -116,7 +117,7 @@ public:
     void Chat(const std::string& text);
     void Ping(P3 p);
     void Move(const Pose& p);                                   // to everybody, at most kRate times a second
-    void Foes(const FoeState (&f)[2]);                          // the host
+    void Foes(const FoeState (&f)[kFoes]);                        // the host
     void Begin(const Run& r);                                   // the host: a new run, everybody has to load it
     void Stop();                                                // the host: back in the menu
     void Ready(uint32_t id);                                    // my house of this run is loaded; 0: I am not in it any more
@@ -128,7 +129,7 @@ public:
     std::map<Id, Member> members;                               // the others
     Run run;                                                    // id 0: nothing is played
     uint32_t mine = 0;                                          // the run my house belongs to
-    FoeState foes[2]; Track foeTrack[2]; double foesAt = -10;   // from the host
+    FoeState foes[kFoes]; Track foeTrack[kFoes]; double foesAt = -10;   // from the host
     std::vector<Event> log;                                     // everything that has changed in this run
     static constexpr double kRate = 15, kBeat = 1.0;
     size_t sent = 0, got = 0, bad = 0;
@@ -171,7 +172,7 @@ std::string PlainName(const std::string& name);                 // without "(Clo
 enum SteamState { SS_Wait, SS_NoSteam, SS_Offline, SS_Ready };
 struct FriendView { Id id = 0, room = 0; std::string name; int state = 0; bool here = false, zen = false; };      // state: 0 offline, 1 online, 2 away; here: plays this very game; zen: in a room of ZenClient
 struct MemberView { Id id = 0; std::string name, version; bool me = false, host = false, fits = true, hello = false, inRun = false, ready = false; int ping = -1, held = -1, day = 0; uint8_t flags = 0; Look look; float dist = -1; };
-struct Figure { std::string name; P3 p; float yaw = 0; uint8_t flags = 0; int held = -1; Look look; bool solid = false; };      // solid: a body of the game stands there
+struct Figure { std::string name; P3 p; float yaw = 0; uint8_t flags = 0; int held = -1; Look look; bool solid = false; float k = 1; };      // solid: a body of the game stands there; k: the size, 1 is a man of 1.8
 struct PingView { P3 p; std::string name; uint8_t col[3] = {255, 255, 255}; double until = 0; };
 struct ChatLine { std::string name, text; uint8_t col[3] = {255, 255, 255}; double at = 0; bool mine = false, sys = false; };
 struct Shared {

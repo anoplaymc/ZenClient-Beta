@@ -24,10 +24,10 @@ const char* const kNetAccess[] = {"Друзья Steam", "По приглашен
 // ================================================================== over the game
 const char* NetState(const net::Figure& f) { return f.flags & net::PF_Dead ? "пойман" : f.flags & net::PF_Hidden ? "прячется" : f.flags & net::PF_Paused ? "на паузе" : nullptr; }
 void DrawSilhouette(ImDrawList* dl, const net::Figure& f, ImU32 col) {
-    const float tall = f.flags & net::PF_Crouch ? 1.25f : 1.78f; ImVec2 a, b;
-    WRing(dl, Up(f.p, 0.03f), 0.32f, A(WithAlpha(col, 0.8f)), 1.6f * S, 22);
+    const float tall = (f.flags & net::PF_Crouch ? 1.25f : 1.78f) * f.k; ImVec2 a, b;
+    WRing(dl, Up(f.p, 0.03f), 0.32f * f.k * g_cfg.netWide, A(WithAlpha(col, 0.8f)), 1.6f * S, 22);
     if (!WPoint(Up(f.p, 0.03f), a) || !WPoint(Up(f.p, tall), b)) return;
-    const float h = a.y - b.y, x = (a.x + b.x) * 0.5f, hr = h * 0.085f, w = h * 0.155f, sy = b.y + hr * 2.5f;
+    const float h = a.y - b.y, x = (a.x + b.x) * 0.5f, hr = h * 0.085f, w = h * 0.155f * g_cfg.netWide, sy = b.y + hr * 2.5f;
     if (h < 4 * S || h > g_eye.y * 3) return;
     SoftSpot(dl, ImVec2(x, (a.y + b.y) * 0.5f), h * 0.42f, h * 0.62f, A(WithAlpha(col, 0.18f)));
     dl->AddCircleFilled(ImVec2(x, b.y + hr), hr, A(WithAlpha(col, 0.9f)), 24);
@@ -58,14 +58,14 @@ void DrawFriends(ImDrawList* dl, ImVec2 disp) {
         const ImU32 col = NetCol(f.look.col), tag = c.netTagOwn ? col : Accent(); const float d = world::Dist(f.p, g_nv.me); const char* st = NetState(f);
         if (!f.solid && c.netFigure < 2 && !(f.flags & (net::PF_Hidden | net::PF_Dead))) { g_alpha = vis * std::clamp((d - 0.5f) / 1.2f, 0.15f, 1.f); DrawSilhouette(dl, f, col); g_alpha = vis; }
         ImVec2 at;
-        if (c.netTag && d <= c.netTagFar && WPoint(Up(f.p, (f.flags & net::PF_Crouch ? 1.55f : 2.08f)), at)) {
+        if (c.netTag && d <= c.netTagFar && WPoint(Up(f.p, (f.flags & net::PF_Crouch ? 1.55f : 2.08f) * f.k), at)) {
             std::string t = f.name;
             if (c.netTagDist) t += " · " + Metres(d);
             if (c.netTagState && st) t += std::string(" · ") + st;
             WTag(dl, at, t, tag, c.netTagScale, true);
             if (c.netTagItem && f.held >= 0 && f.held < kGameItemCount) WTag(dl, ImVec2(at.x, at.y + (F_Small->FontSize + 17 * S) * c.netTagScale), kGameItems[f.held].name, WithAlpha(tag, 0.8f), c.netTagScale * 0.9f, false);
         }
-        if (c.netArrow) EdgeArrow(dl, Up(f.p, 1.f), tag, f.name);
+        if (c.netArrow) EdgeArrow(dl, Up(f.p, f.k), tag, f.name);
     }
     for (auto& p : g_nt.pings) {
         const float left = (float)(p.until - g_nt.clock), k = std::fmod(g_time * 0.9f, 1.f); if (left <= 0) continue;
@@ -245,6 +245,7 @@ void LookPage() {
     if (!c.netAccent) ColorRow("nlcl", "Ваш цвет", c.netCol);
     SectionLabel("КАК ВЫ ВИДИТЕ ДРУЗЕЙ");
     SegRow("nlfg", "Фигура", &c.netFigure, {"В доме", "Поверх стен", "Только имя"});
+    if (c.netFigure < 2) { PctRow("nlrt", "Рост", &c.netTall, 0.6f, 1.4f); PctRow("nlwd", "Ширина", &c.netWide, 0.6f, 1.8f); }
     if (c.netFigure == 0) PctRow("nlgl", "Свечение в темноте", &c.netGlow, 0.f, 1.f);
     ToggleRow("nltg", "Имя над головой", nullptr, &c.netTag);
     if (c.netTag) {
@@ -263,14 +264,14 @@ void RulesPage() {
     ToggleRow("nrdr", "Двери и ящики", "Открыл один — открыто у всех", &c.netDoors);
     ToggleRow("nrit", "Предметы", "Взятое исчезает у остальных, брошенное появляется", &c.netItems);
     ToggleRow("nrpz", "Замки и механизмы", "Главная дверь, машина, робот, логово паучихи, лифт, сауна", &c.netPuzzles);
-    ToggleRow("nrfo", "Гренни и Дед", "Ходят одинаково у всех и охотятся на каждого", &c.netFoes);
+    ToggleRow("nrfo", "Гренни, Дед и паучиха", "Ходят одинаково у всех и охотятся на каждого", &c.netFoes);
     ToggleRow("nres", "Побег на всех", "Сбежал один — сбежали все, кто в доме", &c.netEscape);
     Note("Изменения вступят в силу со следующего забега.");
     SectionLabel("ПОВЕДЕНИЕ");
     ToggleRow("nrau", "Сразу входить в забег хоста", "Хост начал или перезапустил забег — у вас загружается тот же дом", &c.netAuto);
     ToggleRow("nriv", "Сообщать о приглашениях", nullptr, &c.netInvites, true); ToggleRow("nrts", "Сообщать о событиях комнаты", nullptr, &c.netToasts, true);
     SectionLabel("ЧЕГО В ОБЩЕМ ДОМЕ ПОКА НЕТ");
-    Note("Слендрина, паучиха, ворона, крысы и робот у каждого свои. Дни тоже у каждого свои: пойманный просыпается, остальные продолжают. Ловушки, которые вы ставите, друзья не видят. Режимы с Дедом остаются для одного.");
+    Note("Слендрина, ворона, крысы, робот и паутина у каждого свои. Дни тоже у каждого свои: пойманный просыпается, остальные продолжают. Ловушки, которые вы ставите, друзья не видят. Режимы с Дедом остаются для одного.");
 }
 void TabNet() {
     std::string big, small, right;
