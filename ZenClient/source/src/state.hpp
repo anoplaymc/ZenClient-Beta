@@ -20,7 +20,7 @@ enum BindAct { BA_Restart = 0, BA_Pause, BA_ToMenu,             // actions of th
                BA_Rewind, BA_Mark, BA_Return,
                BA_StepNext, BA_StepBack, BA_Guide, BA_MomentSave, BA_MomentLoad, BA_Crosshair,
                BA_Navi, BA_HideWay, BA_Helper, BA_FoeWays, BA_Ghost, BA_GhostStart, BA_Widgets, BA_Timer, BA_Native,
-               BA_NightStun, BA_NightDash, BA_NightLeave,       // watched by the game side; 0 means their own key: Q, F, E
+               BA_NetChat, BA_NetPing,
                BA_Slot1, BA_Slot2, BA_Slot3, BA_Slot4, BA_Slot5, BA_Slot6, BA_Count };
 inline constexpr int kSlots = 6;
 
@@ -186,26 +186,17 @@ struct Config {
     bool pvpGrab = false;          // he can also grab the player up close
     bool pvpHeal = true;           // a won round restores the health
     bool pvpFx = true;             // red edges and the hit mark
-    int pvpMap = 0;                // house::MapId of the short modes, 0: the house of the game
-    // ---- the ordinary game in another house (homes.hpp)
-    int hmMap = 1, hmSize = 1, hmLook = 0, hmSeed = 1; bool hmFresh = false;      // hmMap: house::MapId without 0; hmLook: house::Look + 1, 0: as the map has it; hmFresh: another house every time
-    int hmDiff = 1, hmGrandpa = 0, hmDays = 0; bool hmGranny = true;              // hmGrandpa: 0 no, 1 cane, 2 shotgun; hmDays: 0 as in the game, 1..4, 5 without an end
-    bool hmDoor = true, hmCar = true, hmLair = true;                              // the exits
-    int hmDeep = 0, hmSpread = 1, hmExtra = 2; bool hmBow = false, hmSpray = false;
-    int hmMarks = 1, hmTags = 1; bool hmCount = true;                             // the exits on the plan and in the house: 0 no, 1 when found (near), 2 always
-    // ---- the long modes (nights.hpp) and the houses of their own
-    int ntMode = 0;                // nights::Kind chosen in the first tab
-    bool homeArt = true, homeQuick = true, homeTabs = true, homeInfo = true; int homeFirst = 0, homeHide = 0;      // the first tab; homeHide: bits of kHome
-    int ntMap = 1;                 // house::MapId for new runs
-    int ntLives = 3, ntSize = 1;   // size of generated houses 0..4
-    float ntLength = 1.f;          // of the nights until dawn
-    bool ntCurses = true;
-    float ntBright = 1.f, ntAmbient = 0.16f, ntLampCol[3] = {1.f, 0.82f, 0.58f};
-    bool ntFlicker = true, ntLantern = true; float ntLanternK = 0.7f;
-    bool ntHud = true, ntHudAccent = true, ntMarks = true, ntMini = true, ntMiniTurn = true, ntMiniFoes = false, ntNote = true;
-    int ntHudPos = 0, ntMiniPos = 1; // corners: 0 left, 1 right (top); 2 left, 3 right (bottom)
-    float ntHudScale = 1.f, ntHudAlpha = 0.82f, ntMiniSize = 210.f, ntMiniAlpha = 0.8f, ntHudRound = 14.f;
-    float ntCol[3] = {1.f, 0.78f, 0.36f};      // when it is not the accent colour    // ---- map, rewind, rules, sense
+    // ---- the first tab; homeHide: bits of kHome
+    bool homeQuick = true, homeTabs = true, homeInfo = true; int homeFirst = 0, homeHide = 0;
+    // ---- playing together
+    int netAccess = 0, netSize = 4; bool netAuto = true, netInvites = true, netToasts = true;       // access: steam::Access
+    bool netDoors = true, netItems = true, netPuzzles = true, netFoes = true, netEscape = true;      // what the host shares
+    int netHat = 0; bool netAccent = true; float netCol[3] = {0.27f, 0.87f, 0.55f};                  // how the friends see me
+    int netFigure = 0; float netGlow = 0.30f;      // 0 a body in the house, 1 drawn over the walls, 2 only the name
+    bool netTag = true, netTagOwn = true, netTagDist = true, netTagItem = true, netTagState = true, netArrow = true; float netTagScale = 1.f, netTagFar = 60.f;
+    float netPingTime = 8.f; bool netPingBeam = true;
+    bool netChatOn = true, netChatBack = true; int netChatPos = 0, netChatRows = 6; float netChatTime = 9.f, netChatScale = 1.f, netChatAlpha = 0.85f;      // pos: bit 0 at the top, bit 1 on the right
+    // ---- map, rewind, rules, sense
     bool worldLog = true;          // the map and the log of the runs are kept
     float rewindSpeed = 3.f; bool rewindFoes = true;
     bool autoOn = true; std::string autoRules;   // world::RulesText

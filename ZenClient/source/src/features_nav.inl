@@ -193,7 +193,7 @@ void ReadFacts() {
         // ---- what has just been done
         ti::bestExit = nav::BestExit(f);
         if (tellReady && facts.live) for (int i = 0; i < nav::kStepCount; ++i) if (f.known[i] && f.done[i] && !facts.done[i] && nav::kSteps[i].exit != nav::EX_Stash) ti::watch.Passed(i);
-        if (tellReady && facts.live && tips && g_cfg.escTell && !pvp::Arcade())
+        if (tellReady && facts.live && tips && g_cfg.escTell && !pvp::On())
             for (int i = 0; i < nav::kStepCount; ++i) if (f.known[i] && f.done[i] && !facts.done[i] && nav::kSteps[i].exit != nav::EX_Stash) {
                 int d, a; nav::Count(f, nav::kSteps[i].exit, d, a);
                 Say(std::string(nav::kExitNames[nav::kSteps[i].exit]) + ": " + std::to_string(d) + " из " + std::to_string(a), TK_Success);
@@ -232,9 +232,8 @@ void Tick() {
         }
     }
     if (!player) return;
-    static int rev = 0;
-    if (scene != wr::scene || rev != wr::floorRev) {                          // the floor is kept between the runs of a level
-        scene = wr::scene; rev = wr::floorRev; grid.Clear(); flood.Clear(); working = foeBusy = ready = walked = false;
+    if (scene != wr::scene) {                          // the floor is kept between the runs of a level
+        scene = wr::scene; grid.Clear(); flood.Clear(); working = foeBusy = ready = walked = false;
     }
     const bool ctl = wr::Control(), paused = U::TimeScale() < 0.0001f, menu = g_menuOpen;
     auto wid = [&](int i) { return c.wid[i].on; };
@@ -249,7 +248,7 @@ void Tick() {
         if (!walked) {
             walked = true;
             std::vector<std::pair<P3, uint64_t>> mine;
-            if (!wr::away) for (auto& [k, cell] : wr::map.cells) if (cell.mine) mine.push_back({cell.p, k});
+            for (auto& [k, cell] : wr::map.cells) if (cell.mine) mine.push_back({cell.p, k});
             if (!U::HasFloor()) {                      // the game cannot be asked: neighbours among the walked squares
                 bool fresh;
                 for (auto& m : mine) grid.Add(m.first, fresh);
@@ -295,7 +294,7 @@ void Tick() {
         if (hides.empty() && hideT > 0) { Say("Укрытий на этом уровне не нашлось", TK_Warning); hiding = false; }
         else if (best < 1.3f) { Say("Вы у укрытия", TK_Success); hiding = false; }
     }
-    if (!hiding && c.escHelp && tip.has && !pvp::Arcade()) gd::other = {true, false, tip.p, nav::AdviceText(tip), nav::GF_Escape};
+    if (!hiding && c.escHelp && tip.has && !pvp::On()) gd::other = {true, false, tip.p, nav::AdviceText(tip), nav::GF_Escape};
 
     // ---- the way: the distances are counted from the goal, so the way itself follows the player at once
     std::vector<P3> to;
@@ -338,7 +337,7 @@ void Tick() {
     else if (replay.Has() && c.ghostLoop && c.ghostOn && moved && replay.t < 1e8f) replay.Start();
 
     // ---- for the interface
-    const bool show = pvp::On() || c.navOn || wantFoes || c.hideShow || c.ghostOn || c.foeWay;
+    const bool show = pvp::On() || co::Wants() || c.navOn || wantFoes || c.hideShow || c.ghostOn || c.foeWay;
     nav::Camera cam;
     if (Il2CppObject* mc = show ? U::MainCamera() : nullptr) {
         Il2CppObject* ct = U::TransformOf(mc);

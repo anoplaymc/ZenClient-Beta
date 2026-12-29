@@ -5,9 +5,6 @@ const char* const kPvpLevels[] = {"Лёгкий", "Нормальный", "Сл�
 
 std::string ClockText(float s) { char b[24]; snprintf(b, sizeof b, "%d:%02d", (int)s / 60, (int)s % 60); return b; }
 
-void MapChoice(const char* id, const char* title, int* v, bool own);      // ui_nights.inl
-const int kShortModes = GM_Curse;                                         // the long ones are in the first tab (ui_home.inl)
-
 std::string ModeRecord(int m) {
     if (m == GM_Waves) return g_cfg.pvpBestWave ? "Рекорд: волна " + std::to_string(g_cfg.pvpBestWave) : "Рекорда пока нет";
     if (m == GM_Time) return g_cfg.pvpBestKills ? "Рекорд, убито: " + std::to_string(g_cfg.pvpBestKills) : "Рекорда пока нет";
@@ -42,22 +39,6 @@ void ModeArt(ImDrawList* dl, ImVec2 a, ImVec2 b, int m) {
     dl->AddLine(ImVec2(q.x, q.y + 20 * S), ImVec2(q.x + 34 * S, q.y + 20 * S), A(RGBA(255, 255, 255, 0.08f)), 1.5f * S);
     float L = cx - k * 0.62f, R = cx + k * 0.62f;
     const bool gun = kGameModes[m].gun;
-    if (LongMode(m)) {
-        const float t = g_cfg.animations ? g_time : 0.f;
-        Figure(dl, ImVec2(L, y), h, A(me), 0, 1);
-        Figure(dl, ImVec2(R, y), h, A(WithAlpha(foe, 0.75f)), 2, -1);
-        if (m == GM_Curse) for (int i = 0; i < 4; ++i) {                 // souls
-            const ImVec2 c(cx + (i - 1.5f) * 22 * S, y - h * (0.28f + 0.16f * (i % 2)) + std::sin(t * 2 + i) * 4 * S); const float r = 7 * S; ImVec2 v[4] = {{c.x, c.y - r * 1.4f}, {c.x + r * 0.8f, c.y}, {c.x, c.y + r * 1.4f}, {c.x - r * 0.8f, c.y}};
-            dl->AddCircleFilled(c, r * 2.2f, A(RGBA(255, 206, 110, 0.10f)), 24); dl->AddConvexPolyFilled(v, 4, A(RGBA(255, 206, 110)));
-        } else if (m == GM_Thief) {                                      // the bag
-            const ImVec2 c(L + h * 0.30f, y - h * 0.20f); dl->AddCircleFilled(c, h * 0.19f, A(RGBA(196, 150, 84)), 28); dl->AddRectFilled(ImVec2(c.x - h * 0.06f, c.y - h * 0.27f), ImVec2(c.x + h * 0.06f, c.y - h * 0.14f), A(RGBA(196, 150, 84)), 2 * S);
-            dl->AddCircleFilled(c, h * 0.075f, A(RGBA(255, 214, 110)), 18);
-        } else {                                                         // the lamp and its fuel
-            const float k2 = 0.75f + 0.25f * std::sin(t * 3); const ImVec2 c(cx, y - h * 0.62f); dl->AddTriangleFilled(ImVec2(c.x, c.y), ImVec2(cx + 46 * S, y), ImVec2(cx - 46 * S, y), A(RGBA(255, 222, 130, 0.13f * k2)));
-            dl->AddCircleFilled(c, 7 * S, A(RGBA(255, 222, 130, k2)), 20); dl->AddRectFilled(ImVec2(cx - 12 * S, y - 28 * S), ImVec2(cx + 12 * S, y), A(RGBA(214, 72, 60)), 3 * S); dl->AddRectFilled(ImVec2(cx - 7 * S, y - 34 * S), ImVec2(cx + 3 * S, y - 28 * S), A(RGBA(214, 72, 60)), 2 * S);
-        }
-        return;
-    }
     if (m == GM_Survive) {
         Figure(dl, ImVec2(R, y), h, A(me), 0, 1);
         Figure(dl, ImVec2(L - 12 * S, y), h, A(foe), 3, 1);
@@ -93,13 +74,13 @@ bool Confirming(const std::string& id); bool ConfirmClick(const std::string& id)
 void ModeCard(int& m) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     static float slide = 0.f;           // 1 → 0 after leafing, sign = direction
-    auto leaf = [&](int to, float dir) { m = (to + kShortModes) % kShortModes; slide = dir; ConfigMarkDirty(); };
+    auto leaf = [&](int to, float dir) { m = (to + GM_Count) % GM_Count; slide = dir; ConfigMarkDirty(); };
     float w = ImGui::GetContentRegionAvail().x, artH = 118 * S, pad = 16 * S;
     const int shown = m;
     const GameModeDef& d = kGameModes[shown];
     // the tallest description sets the height: the settings below stay in place while leafing
     float textH = 0.f;
-    for (int i = 0; i < kShortModes; ++i) textH = std::max(textH, WrappedHeight(F_Small, kGameModes[i].desc, w - pad * 2));
+    for (int i = 0; i < GM_Count; ++i) textH = std::max(textH, WrappedHeight(F_Small, kGameModes[i].desc, w - pad * 2));
     float h = artH + 48 * S + textH + 34 * S;
     ImVec2 p = ImGui::GetCursorScreenPos(), b(p.x + w, p.y + h);
     Card(dl, p, b, 0.f, true, 14.f);
@@ -112,7 +93,7 @@ void ModeCard(int& m) {
     dl->PushClipRect(p, b, true);
     ModeArt(dl, ImVec2(p.x + dx, p.y), ImVec2(b.x + dx, p.y + artH), shown);
     float y = p.y + artH + 12 * S;
-    char n[16]; snprintf(n, sizeof n, "%d / %d", shown + 1, kShortModes);
+    char n[16]; snprintf(n, sizeof n, "%d / %d", shown + 1, GM_Count);
     TextFit(dl, F_Title, ImVec2(p.x + pad + dx, y), C_TEXT, d.name, w - pad * 2 - 50 * S);
     TextWrapped(dl, F_Small, ImVec2(p.x + pad + dx, y + 30 * S), C_DIM, d.desc, w - pad * 2);
     Text(dl, F_Small, ImVec2(p.x + pad + dx, b.y - 26 * S), Accent(), ModeRecord(shown).c_str());
@@ -124,9 +105,9 @@ void ModeCard(int& m) {
     if (Button("mdprev", "<", bs, false)) leaf(m - 1, -1.f);
     ImGui::SetCursorScreenPos(ImVec2(b.x - 10 * S - bs.x, p.y + (artH - bs.y) * 0.5f));
     if (Button("mdnext", ">", bs, false)) leaf(m + 1, 1.f);
-    for (int i = 0; i < kShortModes; ++i) {
+    for (int i = 0; i < GM_Count; ++i) {
         char id[16]; snprintf(id, sizeof id, "##mdot%d", i);
-        ImVec2 c(p.x + w * 0.5f + (i - (kShortModes - 1) * 0.5f) * 15 * S, p.y + artH - 8 * S);
+        ImVec2 c(p.x + w * 0.5f + (i - (GM_Count - 1) * 0.5f) * 15 * S, p.y + artH - 8 * S);
         ImGui::SetCursorScreenPos(ImVec2(c.x - 7 * S, c.y - 8 * S));
         if (ImGui::InvisibleButton(id, ImVec2(14 * S, 16 * S)) && i != m) leaf(i, i > m ? 1.f : -1.f);
         float t = Anim(ImHashStr(id), i == m ? 1.f : ImGui::IsItemHovered() ? 0.5f : 0.f, 14.f);
@@ -142,7 +123,7 @@ void TabModes() {
     int playing;
     { std::lock_guard<std::mutex> lk(g_snap.mtx); on = g_snap.pvp.on; playing = g_snap.pvp.mode; inGame = g_snap.inGame; inMenu = g_snap.inMainMenu; }
     SectionLabel("ВЫБЕРИТЕ РЕЖИМ");
-    c.pvpMode = std::clamp(c.pvpMode, 0, kShortModes - 1); ModeCard(c.pvpMode);
+    c.pvpMode = std::clamp(c.pvpMode, 0, GM_Count - 1); ModeCard(c.pvpMode);
     const int m = c.pvpMode;
     const GameModeDef& d = kGameModes[m];
     float w = ImGui::GetContentRegionAvail().x, bw = on ? (w - 8 * S) * 0.5f : w;
@@ -164,8 +145,6 @@ void TabModes() {
     if (c.freezeEnemies) Note("Включена заморозка врагов: они стоят на месте.", true);
     if (m == GM_Fog && c.fullBright) Note("Включён Full Bright: он убирает туман.", true);
     if (!d.rounds && (c.god || c.invisible || c.freezeEnemies || c.fly || c.noclip || c.speed || c.timeOn)) Note("С God Mode, невидимостью, заморозкой, полётом, noclip, ускорением или своей скоростью времени рекорд не засчитывается.", true);
-    SectionLabel("ГДЕ ИГРАЕМ");
-    MapChoice("pmp", "Карта", &c.pvpMap, true);
     SectionLabel("ВРАГИ");
     ChoiceRow("plv", d.rounds || m == GM_Time ? "Уровень" : "Начальный уровень", &c.pvpLevel, kPvpLevels, 6);
     if (d.health) {

@@ -876,7 +876,7 @@ void BindRow(int act) {
 void TabKeys() {
     const int was = g_bindCapture;
     const bool click = ImGui::IsMouseClicked(0);
-    static const std::pair<int, const char*> groups[] = {{BA_Restart, "ЗАБЕГ (ESC-МЕНЮ ИГРЫ)"}, {BA_God, "ИГРОК И МИР"}, {BA_FullBright, "ЭКРАН"}, {BA_Rewind, "ВРЕМЯ И МЕТКИ"}, {BA_StepNext, "МАРШРУТ И МОМЕНТЫ"}, {BA_Navi, "НАВИГАТОР, ПОБЕГ И ПРИЗРАК"}, {BA_Native, "ВИД МЕНЮ"}, {BA_NightStun, "ДОЛГИЕ РЕЖИМЫ"}, {BA_Slot1, "БЫСТРЫЕ ПРЕДМЕТЫ"}, {BA_Count, ""}};
+    static const std::pair<int, const char*> groups[] = {{BA_Restart, "ЗАБЕГ (ESC-МЕНЮ ИГРЫ)"}, {BA_God, "ИГРОК И МИР"}, {BA_FullBright, "ЭКРАН"}, {BA_Rewind, "ВРЕМЯ И МЕТКИ"}, {BA_StepNext, "МАРШРУТ И МОМЕНТЫ"}, {BA_Navi, "НАВИГАТОР, ПОБЕГ И ПРИЗРАК"}, {BA_Native, "ВИД МЕНЮ"}, {BA_NetChat, "ДРУЗЬЯ"}, {BA_Slot1, "БЫСТРЫЕ ПРЕДМЕТЫ"}, {BA_Count, ""}};
     for (int g = 0; g + 1 < (int)std::size(groups); ++g) {
         SectionLabel(groups[g].second);
         for (int i = groups[g].first; i < groups[g + 1].first; ++i) BindRow(i);
@@ -910,9 +910,12 @@ void AssignKey(int vk) {
 }
 
 void HudToggle();
+void ChatToggle();
 void RunBind(int act, int vk) {
     const BindInfo& bi = kBinds[act];
-    if (act == BA_Rewind || (act >= BA_NightStun && act <= BA_NightLeave)) return;                       // held: the game side watches the key itself
+    if (act == BA_NetChat) { ChatToggle(); return; }
+    if (act == BA_NetPing) { ActionNet(NT_Ping); return; }
+    if (act == BA_Rewind) return;                       // held: the game side watches the key itself
     if (act == BA_StepNext || act == BA_StepBack) { ActionGuide(act == BA_StepNext ? GA_Next : GA_Prev); return; }
     if (act == BA_MomentSave || act == BA_MomentLoad) { ActionGuide(act == BA_MomentSave ? GA_MomentSave : GA_MomentLoad, g_cfg.momentSlot); return; }
     if (act == BA_HideWay || act == BA_GhostStart) { ActionNav(act == BA_HideWay ? NA_Hide : NA_GhostNear); return; }

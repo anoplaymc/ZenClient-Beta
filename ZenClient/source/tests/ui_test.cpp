@@ -46,7 +46,7 @@ static int g_pvpStarts = 0, g_pvpLeaves = 0;
 static int g_pvpAsk = -9; void ActionPvp(bool start, int mode) { ++(start ? g_pvpStarts : g_pvpLeaves); if (start) g_pvpAsk = mode; }
 static int g_given = -1;
 void ActionGiveItem(int i) { g_given = i; }
-static int g_ntAct = -1, g_ntI = -1; void ActionNights(int act, int i) { g_ntAct = act; g_ntI = i; }
+static int g_ntAct = -1; static uint64_t g_ntId = 0; static std::string g_ntText; void ActionNet(int act, uint64_t id, const std::string& text) { g_ntAct = act; g_ntId = id; g_ntText = text; }
 static int g_wAct = -1, g_wActs = 0; static float g_wX = 0, g_wZ = 0; static std::string g_wName; static size_t g_rules = 0;
 void ActionWorld(int act, float x, float, float z, const std::string& name) { g_wAct = act; g_wX = x; g_wZ = z; g_wName = name; ++g_wActs; }
 void ActionRules(const std::vector<world::Rule>& r) { g_rules = r.size(); }
@@ -251,32 +251,24 @@ static void FakePvp(bool on, float hp = 100, float foe = 150, int mode = 0) {
 }
 #endif
 #ifndef ZEN_BASE
-// A night in progress (state ST_Play), or what comes after one.
-static void FakeNight(bool on, int kind = 0, int state = nights::ST_Play, int map = house::MP_Manor) {
-    { std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.pvp = PvpSnap(); g_snap.pvp.on = on; g_snap.pvp.mode = GM_Curse + kind; g_snap.pvp.fight = on && state == nights::ST_Play; }
-    auto& s = nights::g_nights; std::lock_guard<std::mutex> lk(s.m); s.v = nights::View(); s.away = false; s.seen.clear();
-    if (!on) return;
-    std::string why; house::Make(map, 5, 2, s.plan, why);
-    s.origin = {500, 12, 0}; s.away = true; ++s.planRev; s.seen.assign(s.plan.c.size(), 1); for (size_t i = 0; i < s.seen.size(); i += 5) s.seen[i] = 0;
-    auto& v = s.v; nights::Options o; v.on = true; v.fight = state == nights::ST_Play; v.meta.souls = 64; v.meta.total = 310; v.meta.perk[nights::P_Life] = 1; v.meta.perk[nights::P_Choice] = 2; v.meta.deeds = 0x25; v.meta.best[kind] = 7;
-    nights::Begin(v.run, kind, v.meta, o, 77); v.run.night = 5; v.rules = nights::RulesOf(v.run, o); v.run.boon[nights::B_Dash] = 1; v.lives = 2; v.wards = 1; v.stuns = 2; v.got = 2; v.clock = 130; v.light = 21; v.cans = 1; v.weight = 9; v.capacity = kind == nights::K_Dawn ? 2 : 12; v.carried = 240; v.run.money = 310;
-    if (s.plan.c.empty()) s.away = false; auto at = [&](int c) { P3 p = s.plan.c.empty() || c < 0 ? P3{} : s.plan.Mid(c); return P3{p.x + s.origin.x, p.y + s.origin.y, p.z + s.origin.z}; };
-    v.me = at(s.plan.start); v.yaw = 0.6f; v.exit = at(s.plan.exit); v.engine = at(s.plan.start); v.foe[0] = {v.me.x + 9, v.me.y, v.me.z - 6}; v.foeOn[0] = true; v.sense = 12; v.compass = true; v.wait[1] = 14;
-    for (int i = 0, n = 0; i < (int)s.plan.c.size() && n < 8; i += 7) if (s.plan.Walk(i)) { nights::Thing th; th.p = at(i); th.kind = kind; th.loot = n++ % nights::kLootCount; v.things.push_back(th); }
-    if (state != nights::ST_Play) { v.run.state = state; v.last.won = state != nights::ST_Over; v.last.over = state == nights::ST_Over; v.last.souls = 9; v.last.money = 420; v.last.deeds = {0, 3}; v.run.souls = 41; v.run.taken = 2150; v.run.rerolls = 1; v.run.picks = 1; for (int i = 0; i < 6; ++i) v.run.offer[i] = state == nights::ST_Shop || i < 3 ? (i * 2 + 1) % nights::B_Count : -1; }
-    v.saved[kind] = v.run;
+// 0 no Steam, 1 no room and an invitation, 2 a room before the run, 3 everybody is in the house
+static void FakeNet(int kind) {
+    std::lock_guard<std::mutex> lk(net::g_net.m); auto& s = net::g_net; const int rev = s.chatRev + 1;
+    s.steam = kind ? net::SS_Ready : net::SS_NoSteam; s.why = kind ? "" : "Игра запущена без Steam"; s.me = kind ? "Игрок" : ""; s.room = kind > 1; s.host = kind == 2; s.busy = false; s.roomId = kind > 1 ? 999 : 0; s.access = 0; s.code = "7K2M-9QXA"; s.chatRev = rev;
+    s.members.clear(); s.friends.clear(); s.chat.clear(); s.figures.clear(); s.pings.clear(); s.run = s.inRun = kind == 3; s.starting = s.waits = s.differs = false; s.able = true; s.clock = 100; s.foes = kind == 3; s.inviteRoom = kind == 1 ? 777 : 0; s.inviteFrom = kind == 1 ? "Соседка" : ""; s.shared = kind == 3 ? 42 : 0;
+    if (!kind) return;
+    for (int i = 0; i < 12; ++i) { net::FriendView f; f.id = 0x64 + i; f.name = i == 3 ? "Очень длинное имя друга, которое никуда не влезет целиком" : "Игрок " + std::to_string(i); f.state = i < 6 ? 1 : i < 8 ? 2 : 0; f.here = i < 4; f.zen = i < 3; f.room = i == 1 ? 555 : 0; s.friends.push_back(f); }
+    if (kind < 2) return;
+    static const uint8_t col[4][3] = {{68, 222, 140}, {90, 160, 255}, {255, 170, 60}, {240, 90, 150}};
+    for (int i = 0; i < 4; ++i) {
+        net::MemberView m; m.id = 0xA0 + i; m.name = i == 2 ? "Игрок с длинным именем в комнате" : "Друг " + std::to_string(i); m.version = i == 3 ? "3.1.7" : ZEN_VERSION; m.me = i == 0; m.host = i == (kind == 2 ? 0 : 1); m.fits = i != 3; m.hello = true; m.inRun = m.ready = kind == 3 && i != 3;
+        m.ping = 34 + i; m.held = i == 1 ? 9 : -1; m.day = 2; m.flags = i == 2 ? net::PF_Hidden : 0; m.dist = i ? 6.5f * i : -1; memcpy(m.look.col, col[i], 3); s.members.push_back(m);
+        if (kind == 3 && i) { net::Figure f; f.name = m.name; f.p = i == 1 ? P3{-2, 0, 4} : i == 2 ? P3{2.5f, 0, 6} : P3{0, 0, -20}; f.flags = i == 2 ? net::PF_Crouch : 0; f.held = i == 1 ? 9 : -1; f.look = m.look; s.figures.push_back(f); }
+    }
+    for (int i = 0; i < 7; ++i) { net::ChatLine c; c.name = i % 3 ? "Друг " + std::to_string(i % 3) : "Игрок"; c.text = i == 4 ? "Длинное сообщение, которое не помещается в одну строку и поэтому переносится на следующую, как и положено" : i == 2 ? "Друг 3 в комнате" : "Нашёл ключ, иду вниз"; c.sys = i == 2; memcpy(c.col, col[i % 3], 3); c.at = 93 + i; s.chat.push_back(c); }
+    if (kind == 3) { net::PingView p; p.p = {1, 0, 5}; p.name = "Друг 1"; memcpy(p.col, col[1], 3); p.until = 106; s.pings.push_back(p); }
 }
-// The ordinary game in a house of its own is being played.
-static void FakeHome(bool on, int map = house::MP_Manor, uint32_t seed = 3) {
-    { std::lock_guard<std::mutex> lk(homes::g_home.m); auto& s = homes::g_home; s.on = on; s.building = s.lair = s.hidden = false; s.marks.clear(); s.hint.clear(); s.hold = 0; s.found = 4; s.total = 12; s.foeOn[0] = s.foeOn[1] = on; }
-    if (!on) { if (g_snap.pvp.mode == GM_House) g_snap.pvp = PvpSnap(); return; }
-    homes::Home h; std::string why; homes::Options o; o.map = map; o.look = 0; homes::Compose(o, seed, h, why);
-    std::lock_guard<std::mutex> lk(nights::g_nights.m); auto& n = nights::g_nights; n.v = nights::View(); n.plan = h.plan; ++n.planRev; n.away = true; n.origin = {500, 12, 0}; n.seen.assign(h.plan.c.size(), 1); const P3 m = h.plan.Mid(h.plan.start); n.v.me = {500 + m.x, 12, m.z};
-    std::lock_guard<std::mutex> l2(homes::g_home.m); auto& s = homes::g_home; int k = 0;
-    for (int c : {h.door.cell, h.panel.cell, h.fuse.cell, h.plan.gate - 1, h.hatch.cell}) { const P3 q = h.plan.Mid(c); s.marks.push_back({k++, c, {500 + q.x, 14, q.z}}); }
-    s.foe[0] = {510, 12, 10}; s.foe[1] = {520, 12, 14}; g_snap.pvp.on = true; g_snap.pvp.mode = GM_House;
-}
-static void Fresh() { g_cfg = Config(); g_cuiRules.clear(); g_cuiPages.clear(); g_cuiButtons.clear(); g_toasts.clear(); FakeNight(false); FakeHome(false); g_ntPage = 0; g_hmPage = 0; }
+static void Fresh() { g_cfg = Config(); g_cuiRules.clear(); g_cuiPages.clear(); g_cuiButtons.clear(); g_toasts.clear(); FakeNet(0); { std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.pvp = PvpSnap(); } g_netPage = g_homePage = 0; }
 #else
 static void Fresh() { g_cfg = Config(); g_cuiRules.clear(); g_cuiPages.clear(); g_toasts.clear(); }
 #endif
@@ -712,53 +704,39 @@ static void Clicks() {
       char id[16]; snprintf(id, sizeof id, "it%d", hammer); Btn(id); CHECK(g_given == hammer);
       strcpy(g_itemFind, "елочный"); CHECK(shown() == 2); strcpy(g_itemFind, "CROSSBOW"); CHECK(shown() == 1); strcpy(g_itemFind, "яяя"); CHECK(shown() == 0); Frame(5); g_itemFind[0] = 0; }
     for (int i = 0; i < kGameItemCount; ++i) for (int k = 0; k < i; ++k) CHECK(strcmp(kGameItems[i].key, kGameItems[k].key) && strcmp(kGameItems[i].name, kGameItems[k].name));
-    // ---- the long modes: in the first tab
+    // ---- how the first tab looks
     Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(kTabHome); Frame(30);
-    for (int k : {1, 2, 0}) { Press(In(In(Content(), 200 + k), "##mode")); CHECK(g_cfg.ntMode == k); UiSetMenuOpen(true); Frame(30); const int n = g_pvpStarts; Btn("ntgo"); CHECK(g_pvpStarts == n + 1 && g_pvpAsk == GM_Curse + k && !g_menuOpen && g_cfg.pvpMode == 0); UiSetMenuOpen(true); Frame(30); }
-    FakeNight(true, 0); UiSetMenuOpen(true); Frame(60); { const int n = g_pvpStarts; g_ntAct = -1; Btn("ntdrop"); CHECK(g_ntAct == -1 && g_pvpStarts == n); Btn("ntdrop"); CHECK(g_ntAct == nights::NT_Drop && g_ntI == 0 && g_pvpStarts == n + 1 && g_pvpAsk == GM_Curse); }
-    UiSetMenuOpen(true); Frame(60); { const int n = g_pvpLeaves; Btn("ntquit"); CHECK(g_pvpLeaves == n + 1); g_pvpLeaves = n; }
-    UiSetMenuOpen(true); Frame(60); Seg("ntpg", 1); CHECK(g_ntPage == HP_Run); Btn("ntm", "next"); CHECK(g_cfg.ntMap == (Config().ntMap + 1) % house::MP_Count); Row("ntc"); CHECK(!g_cfg.ntCurses);
-    Seg("ntpg", 2); CHECK(g_ntPage == HP_Perks); g_ntAct = -1; Btn("ntp2"); CHECK(g_ntAct == nights::NT_Perk && g_ntI == 2);
-    { std::lock_guard<std::mutex> lk(nights::g_nights.m); nights::g_nights.v.meta.souls = 0; } Frame(5); g_ntAct = -1; Btn("ntp2"); CHECK(g_ntAct == -1);
-    Seg("ntpg", 4); Row("hma"); CHECK(!g_cfg.homeArt); Row("hmi"); CHECK(!g_cfg.homeInfo); Seg("hmf", 1); CHECK(g_cfg.homeFirst == 1); Press(In(In(Content(), "sh_fly"), "##home")); CHECK(g_cfg.homeHide == 8); Row("hmt"); CHECK(!g_cfg.homeTabs); Row("nh"); CHECK(!g_cfg.ntHud); Row("nm"); CHECK(!g_cfg.ntMini); Row("nlf"); CHECK(g_cfg.ntFlicker != Config().ntFlicker);
-    // ---- the editor
-    for (int i = 0; i < 5; ++i) DeleteFileA(house::OwnPath(i).c_str());
-    g_ed = Editor(); Seg("ntpg", 3); Frame(5); CHECK(g_ed.loaded && g_ed.p.w == 8 && g_ed.p.h == 6 && g_ed.p.start < 0);
-    {
-        auto cellAt = [&](float x, float z) { ImGuiWindow* cw = Win(g_contentPart); const float mid = g_ed.at.y + g_ed.p.h * g_ed.cs * 0.5f - cw->InnerRect.GetCenter().y; if (std::fabs(mid) > 4 && !ImGui::GetIO().MouseDown[0]) { ImGui::SetScrollY(cw, cw->Scroll.y + mid); Frame(4); } const float cs = g_ed.cs; return ImVec2(g_ed.at.x + x * cs, g_ed.at.y + (g_ed.p.h - z) * cs); };
-        auto drag = [&](std::initializer_list<ImVec2> v) { bool first = true; for (auto c : v) { const ImVec2 q = cellAt(c.x, c.y); ImGui::GetIO().AddMousePosEvent(q.x, q.y); Frame(2); if (first) { ImGui::GetIO().AddMouseButtonEvent(0, true); Frame(2); first = false; } } ImGui::GetIO().AddMouseButtonEvent(0, false); Frame(2); ImGui::GetIO().AddMousePosEvent(-100, -100); Frame(2); };
-        std::string why;
-        for (int z = 0; z < 3; ++z) drag({{0.5f, z + 0.5f}, {1.5f, z + 0.5f}, {2.5f, z + 0.5f}, {3.5f, z + 0.5f}});
-        CHECK(g_ed.p.Room(0) && g_ed.p.c[0].room == g_ed.p.c[3].room && g_ed.p.c[8].room != g_ed.p.c[0].room && g_ed.p.Border(0, 1) == house::E_Wall && g_ed.p.Border(0, 0) == house::E_Open);
-        Seg("edt", ET_Wall); drag({{0.5f, 0.95f}}); CHECK(g_ed.p.Border(0, 1) == house::E_Door); drag({{0.5f, 1.95f}}); drag({{0.5f, 1.95f}}); CHECK(g_ed.p.Border(8, 1) == house::E_Open);
-        Seg("edt", ET_Start); drag({{0.5f, 0.5f}}); Seg("edt", ET_Exit); drag({{3.5f, 2.5f}}); CHECK(g_ed.p.start == 0 && g_ed.p.exit == 19 && house::Check(g_ed.p, why));
-        Seg("edt", ET_Prop); Seg("edp", 4); drag({{2.5f, 0.5f}}); CHECK(g_ed.p.c[2].prop == house::PR_Hide); Btn("edb0"); CHECK(g_ed.p.c[2].prop == house::PR_None && g_ed.p.start == 0); drag({{2.5f, 0.5f}});
-        Btn("edv1"); std::string txt; house::Plan back; CHECK(!g_ed.dirty && g_cfg.ntMap == house::MP_Own && ReadFileU8(house::OwnPath(0), txt) && house::Parse(txt, back) && house::Check(back, why) && back.c[2].prop == house::PR_Hide);
-        Seg("eds", 1); CHECK(g_ed.slot == 1 && g_ed.p.start < 0); Btn("edb1"); CHECK(house::Check(g_ed.p, why)); Seg("eds", 0); CHECK(g_ed.p.exit == 19); CHECK(ReadFileU8(house::OwnPath(1), txt));      // leaving a map keeps it
-        Seg("edf", 1); CHECK(g_ed.p.f == 2 && g_ed.p.start == 0); Seg("edt", ET_Erase); drag({{0.5f, 0.5f}}); CHECK(g_ed.p.start < 0 && !house::Check(g_ed.p, why));
-        const int was = g_cfg.ntMap = house::MP_Any; Btn("edv1"); CHECK(g_cfg.ntMap == was); Btn("edb2"); CHECK(g_ed.p.Room(1)); Btn("edb2"); CHECK(!g_ed.p.Room(1));
-    }
-    // ---- the ordinary game in another house
-    { UiSetMenuOpen(false); Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(kTabHomes); const int n = g_pvpStarts, was0 = n;
-      CHECK(g_hmPre.ok); Btn("hmgo"); CHECK(g_pvpStarts == n + 1 && g_pvpAsk == GM_House && !g_open && g_cfg.pvpMode == 0); UiSetMenuOpen(true); Frame(20);
-      for (int i = 1; i <= house::MP_Count - 1; ++i) { Btn("hmm", "next"); CHECK(g_cfg.hmMap == i % (house::MP_Count - 1) + 1); }
-      Btn("hmm", "next"); { const int was = g_cfg.hmSeed; Btn("hmnext"); CHECK(g_cfg.hmSeed != was && g_cfg.hmSeed >= 1 && g_cfg.hmSeed <= 999999); } Btn("hml", "next"); CHECK(g_cfg.hmLook == 1); Row("hmr"); CHECK(g_cfg.hmFresh);
-      Seg("hmpg", 1); CHECK(g_hmPage == 1); Btn("hmd", "next"); CHECK(g_cfg.hmDiff == 2); Btn("hmy", "next"); CHECK(g_cfg.hmDays == 1); Row("hmg"); CHECK(!g_cfg.hmGranny); Seg("hmp", 2); CHECK(g_cfg.hmGrandpa == 2);
-      Row("hmxd"); Row("hmxc"); Row("hmxl"); CHECK(!g_cfg.hmDoor && !g_cfg.hmCar && !g_cfg.hmLair); Frame(5); CHECK(g_hmPre.ok && g_hmPre.h.door.cell >= 0); Row("hmxc"); Row("hmxl"); Frame(5); CHECK(g_hmPre.h.door.cell < 0 && g_hmPre.h.hatch.cell >= 0 && g_hmPre.h.plan.gate >= 0);
-      Seg("hmpg", 2); Btn("hmsp", "next"); CHECK(g_cfg.hmSpread == 2); Row("hmbw"); Row("hmpp"); CHECK(g_cfg.hmBow && g_cfg.hmSpray);
-      Seg("hmpg", 3); Seg("hmmk", 2); Seg("hmtg", 0); Row("hmct"); CHECK(g_cfg.hmMarks == 2 && g_cfg.hmTags == 0 && !g_cfg.hmCount); Row("nm"); CHECK(!g_cfg.ntMini);
-      g_cfg.hmMap = house::MP_Own + 4; Seg("hmpg", 0); Frame(5); CHECK(!g_hmPre.ok && !g_hmPre.why.empty()); { const int k = g_pvpStarts; Btn("hmgo"); CHECK(g_pvpStarts == k); } g_cfg.hmMap = 1;       // an own map that was never drawn
-      std::string e4; const std::string now = Now(); const Config was = g_cfg; ConfigResetAll(); CHECK(g_cfg.hmMap == 1 && g_cfg.hmDiff == 1); CHECK(ConfigFromJson(now, nullptr, &e4)); CHECK(g_cfg.hmDiff == was.hmDiff && g_cfg.hmGrandpa == 2 && g_cfg.hmSpread == 2 && g_cfg.hmBow && g_cfg.hmMarks == 2 && !g_cfg.hmGranny);
-      Fresh(); FakeGame(); FakeHome(true); UiSetMenuOpen(false); Frame(30); CHECK(g_hm.on && g_hm.marks.size() == 5); UiSetMenuOpen(true); Tab(kTabHomes); { const int k = g_pvpStarts; Btn("hmgo"); CHECK(g_pvpStarts == k + 1); } UiSetMenuOpen(true); Frame(20); { const int k = g_pvpLeaves; Btn("hmquit"); CHECK(!g_open && g_pvpLeaves == k + 1); g_pvpLeaves = k; } FakeHome(false); FakeMenu(); g_pvpStarts = was0; }
-    UiSetMenuOpen(false); FakeNight(false); Frame(30);
+    Seg("hmpg", 1); CHECK(g_homePage == 1); Seg("hmf", 1); CHECK(g_cfg.homeFirst); Press(In(In(Content(), "sh_fly"), "##home")); CHECK(g_cfg.homeHide == 8); Row("hmi"); CHECK(!g_cfg.homeInfo); Row("hmt"); CHECK(!g_cfg.homeTabs); Row("hmq"); CHECK(!g_cfg.homeQuick); Seg("hmpg", 0); CHECK(g_homePage == 0);
+    // ---- friends
+    { Fresh(); FakeMenu(); FakeNet(0); UiSetMenuOpen(true); Tab(kTabNet); Frame(20); g_ntAct = -1; Btn("ntnew"); CHECK(g_ntAct == -1);                                  // no Steam, no room
+      FakeNet(1); Frame(5); Btn("ntnew"); CHECK(g_ntAct == NT_Create); Seg("ntacc", 2); CHECK(g_cfg.netAccess == 2); Seg("ntsize", 0); CHECK(g_cfg.netSize == 2);
+      g_ntAct = -1; Btn("ntjoin"); CHECK(g_ntAct == -1); strcpy(g_netCode, "7K2M-9QXA"); Frame(2); Btn("ntjoin"); CHECK(g_ntAct == NT_Code && g_ntText == "7K2M-9QXA"); g_netCode[0] = 0;
+      Btn("inv", "a"); CHECK(g_ntAct == NT_Join && g_ntId == 777); Btn("inv", "b"); CHECK(g_ntAct == NT_Refuse);
+      Btn("fr65", "a"); CHECK(g_ntAct == NT_Join && g_ntId == 555);                                                                                                   // a friend in a room of theirs
+      strcpy(g_netFind, "игрок 7"); Frame(3); g_ntAct = -1; Btn("fr65", "a"); CHECK(g_ntAct == -1); g_netFind[0] = 0;
+      FakeNet(2); Frame(5); Btn("ntgo"); CHECK(g_ntAct == NT_Start); Btn("fr66", "a"); CHECK(g_ntAct == NT_Invite && g_ntId == 0x66); Btn("fr65", "b"); CHECK(g_ntAct == NT_Invite && g_ntId == 0x65);
+      Btn("ntov"); CHECK(g_ntAct == NT_Overlay); Btn("ntcopy"); CHECK(std::string(ImGui::GetClipboardText()) == "7K2M-9QXA"); g_ntAct = -1; Btn("ntout"); CHECK(g_ntAct == -1); Btn("ntout"); CHECK(g_ntAct == NT_Leave);
+      Seg("ntpg", 1); CHECK(g_netPage == 1); strcpy(g_netSay, "привет"); Frame(2); Btn("ntsend"); CHECK(g_ntAct == NT_Chat && g_ntText == "привет" && !g_netSay[0]); Row("ncon"); CHECK(!g_cfg.netChatOn); Row("ncon"); Btn("ncps", "next"); CHECK(g_cfg.netChatPos == 1); Row("ncbk"); CHECK(!g_cfg.netChatBack);
+      Seg("ntpg", 2); Btn("nlht", "next"); CHECK(g_cfg.netHat == 1); Row("nlac"); CHECK(!g_cfg.netAccent); Seg("nlfg", 1); CHECK(g_cfg.netFigure == 1); Row("nltg"); CHECK(!g_cfg.netTag); Row("nlar"); CHECK(!g_cfg.netArrow); Row("nlpb"); CHECK(!g_cfg.netPingBeam);
+      Seg("ntpg", 3); for (const char* r : {"nrdr", "nrit", "nrpz", "nrfo", "nres", "nrau"}) Row(r); CHECK(!g_cfg.netDoors && !g_cfg.netItems && !g_cfg.netPuzzles && !g_cfg.netFoes && !g_cfg.netEscape && !g_cfg.netAuto);
+      std::string e4; const std::string now = Now(); ConfigResetAll(); CHECK(g_cfg.netDoors && g_cfg.netHat == 0 && g_cfg.netSize == 4); CHECK(ConfigFromJson(now, nullptr, &e4)); CHECK(!g_cfg.netDoors && !g_cfg.netAuto && g_cfg.netHat == 1 && g_cfg.netFigure == 1 && g_cfg.netAccess == 2 && g_cfg.netSize == 2 && !g_cfg.netChatBack);
+      // the first tab leads there
+      Fresh(); FakeMenu(); FakeNet(2); UiSetMenuOpen(true); Tab(kTabHome); g_ntAct = -1; Btn("home", "a"); CHECK(g_ntAct == NT_Start); Btn("home", "b"); CHECK(g_cfg.tab == kTabNet);
+      // the chat and the mark by a key, during the game
+      UiSetMenuOpen(false); Fresh(); FakeGame(); FakeNav(true); FakeNet(3); g_cfg.binds[BA_NetChat] = 'T'; g_cfg.binds[BA_NetPing] = 'Z'; Frame(30); CHECK(!UiWantsInput());
+      UiKeyDown('Z'); CHECK(g_ntAct == NT_Ping); UiKeyDown('T'); Frame(5); CHECK(g_chatOpen && g_menuOpen && !g_open && UiWantsInput() && ImGui::GetIO().WantTextInput);
+      ImGui::GetIO().AddInputCharactersUTF8("иду"); Frame(3); ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); Frame(2); ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); Frame(3); CHECK(g_ntAct == NT_Chat && g_ntText == "иду" && !g_chatOpen && !g_menuOpen && !UiWantsInput());
+      UiKeyDown('T'); Frame(5); CHECK(g_chatOpen); UiSetMenuOpen(false); Frame(3); CHECK(!g_chatOpen && !g_menuOpen && !UiWantsInput());                                 // Esc
+      UiKeyDown('T'); Frame(5); FakeNet(0); Frame(3); CHECK(!g_chatOpen && !g_menuOpen);                                                                               // the room is gone while the line is open
+      UiKeyDown('T'); Frame(3); CHECK(!g_chatOpen); FakeNav(false); Fresh(); }
     g_pvpStarts = 0;
     // ---- PvP tab and its panel
     Fresh(); FakeGame(); UiSetMenuOpen(true); Tab(kTabPvp);
     Btn("pvpgo"); CHECK(g_pvpStarts == 1 && !g_menuOpen);
     UiSetMenuOpen(true); FakePvp(true); Frame(30); Btn("pvpquit"); CHECK(g_pvpLeaves == 1 && !g_menuOpen);
     UiSetMenuOpen(true); Frame(30);
-    for (int i = 1; i <= kShortModes; ++i) { Btn("mdnext"); Frame(20); CHECK(g_cfg.pvpMode == i % kShortModes); }                 // leafing goes round
-    Btn("mdprev"); CHECK(g_cfg.pvpMode == kShortModes - 1); Press(In(Content(), "##mdot4")); CHECK(g_cfg.pvpMode == GM_Waves);
+    for (int i = 1; i <= GM_Count; ++i) { Btn("mdnext"); Frame(20); CHECK(g_cfg.pvpMode == i % GM_Count); }                 // leafing goes round
+    Btn("mdprev"); CHECK(g_cfg.pvpMode == GM_Count - 1); Press(In(Content(), "##mdot4")); CHECK(g_cfg.pvpMode == GM_Waves);
     { std::string e3, was = Now(); g_cfg.pvpBestWave = 7; CHECK(Now() == was); CHECK(ConfigFromJson(was, nullptr, &e3)); CHECK(g_cfg.pvpBestWave == 7); ConfigResetAll(); CHECK(g_cfg.pvpBestWave == 7 && g_cfg.pvpMode == 0); g_cfg.tab = kTabPvp; Frame(30); }
     Btn("plv", "next"); CHECK(g_cfg.pvpLevel == 2); Row("phu"); CHECK(!g_cfg.pvpHunt); Row("pgr"); CHECK(g_cfg.pvpGrab); Row("phe"); CHECK(!g_cfg.pvpHeal); Row("pfx"); CHECK(!g_cfg.pvpFx);
     { std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.inGame = g_snap.inMainMenu = false; g_snap.pvp = PvpSnap(); }
@@ -802,7 +780,7 @@ static void Clicks() {
     Btn("homeoff"); CHECK(!g_cfg.god && !g_cfg.fly);
     for (int i = 0; i < kTabCount; ++i) if (i != kTabHome) { Tab(kTabHome); Press(In(In(Content(), 100 + i), "##go")); CHECK(g_cfg.tab == i); }
     g_cfg.menuHide = 1 << 9; Tab(kTabHome); Press(In(In(Content(), 100 + 9), "##go")); CHECK(g_cfg.tab == kTabHome); g_cfg.menuHide = 0;
-    g_cfg.menuOrder = "9,2,1"; CHECK(TabList()[0] == kTabHome && TabList()[1] == kTabHomes && TabList()[2] == 9 && TabList()[3] == 2 && TabList()[4] == 1); g_cfg.menuOrder.clear();
+    g_cfg.menuOrder = "9,2,1"; CHECK(TabList()[0] == kTabHome && TabList()[1] == kTabNet && TabList()[2] == 9 && TabList()[3] == 2 && TabList()[4] == 1); g_cfg.menuOrder.clear();
     GuideClicks();
     NavClicks();
     Fresh(); FakeGame(); UiSetMenuOpen(true); g_cfg.menuH = 950; Tab(kTabHome);
@@ -927,7 +905,7 @@ static void Look30() {
     Fresh(); FakeMenu(); Tab(kTabTheme); g_themeSub = 5; Frame(5);
     auto tabBtn = [&](int i, const char* n) { Press(In(In(In(Content(), 3000 + i), n), "##b")); };
     auto place = [](int tab) { auto& l = TabList(); return (int)(std::find(l.begin(), l.end(), tab) - l.begin()) - 1; };      // after both tabs of the first group
-    CHECK(TabList().size() == (size_t)kTabCount && TabList()[0] == kTabHome && TabList()[1] == kTabHomes && place(1) == 1 && place(2) == 2);
+    CHECK(TabList().size() == (size_t)kTabCount && TabList()[0] == kTabHome && TabList()[1] == kTabNet && place(1) == 1 && place(2) == 2);
     tabBtn(2, "up"); CHECK(place(2) == 1 && place(1) == 2); tabBtn(2, "up"); CHECK(place(2) == 1);        // a tab stays inside its group
     tabBtn(2, "dn"); CHECK(place(2) == 2);
     tabBtn(kTabFind, "grp"); CHECK(GroupOf(kTabFind) == 3 && place(kTabFind) > place(kTabStats)); for (int i = 0; i < 4; ++i) tabBtn(kTabFind, "grp"); CHECK(GroupOf(kTabFind) == 2 && g_cfg.menuGroups.empty());
@@ -1012,7 +990,7 @@ static void Fuzz(unsigned seed) {
               for (auto& b : g_cuiButtons) if (rnd(3) == 0) { b.act = rnd(CA_Count); b.arg = rnd(40); b.where = rnd(3); b.text = rnd(2) ? "bind_god" : rnd(2) ? "нет такого" : ""; b.label = rnd(3) ? "" : "Очень длинное название своей кнопки, которое никуда не влезет"; if (rnd(3) == 0) g_ruleOpen = CuiButtonKey(b.id); }
               auto look = [&](const std::string& k) { CuiElemRule& r = g_cuiRules[k]; r.place = rnd(5); r.order = rnd(5) - 2; r.accent = rnd(2); r.wide = rnd(2); r.native = rnd(2); CuiLook& l = r.look; l.style = rnd(14) - 1; l.edge = rnd(3); l.align = rnd(4) - 1; l.side = rnd(3); l.icon = rnd(kLookIconCount + 3); l.glow = rnd(3) - 1; l.shadow = rnd(3) - 1; l.arrow = rnd(3) - 1; l.bar = rnd(3) - 1; l.edgeW = 0.5f + rnd(15) / 2.f; l.radius = rnd(57) - 1.f; l.height = rnd(3) ? 0.f : 24.f + rnd(130); l.width = 0.2f + rnd(9) / 10.f; l.text = 0.6f + rnd(15) / 10.f; l.gap = rnd(4) ? 0.f : rnd(80); l.fillOn = rnd(2); l.textOn = rnd(2); l.edgeOn = rnd(2); l.accOn = rnd(2); l.sub = rnd(3) ? "" : "вторая строка"; };
               if (rnd(2)) for (auto& e : g_page) if (rnd(3) == 0) { look(ElemKey(e)); if (rnd(4) == 0) g_ruleOpen = ElemKey(e); } if (rnd(2)) for (auto& b : g_cuiButtons) if (rnd(2)) look(CuiButtonKey(b.id)); if (rnd(6) == 0) { g_cuiRules.clear(); g_cuiButtons.clear(); } }
-            if (rnd(3) == 0) { FakeNight(rnd(4) != 0, rnd(3), rnd(5), rnd(house::MP_Own)); g_ntPage = rnd(5); FakeHome(rnd(3) == 0, 1 + rnd(house::MP_Own - 1), rnd(999)); g_hmPage = rnd(4); g_cfg.hmMap = 1 + rnd(house::MP_Count - 1); g_cfg.hmSeed = 1 + rnd(9999); g_cfg.hmSize = rnd(5); g_cfg.hmDoor = rnd(2); g_cfg.hmCar = rnd(2); g_cfg.hmLair = rnd(2); g_cfg.hmTags = rnd(3); g_cfg.hmMarks = rnd(3); g_ed.tool = rnd(7); g_cfg.homeArt = rnd(2); g_cfg.homeHide = rnd(512); g_cfg.homeFirst = rnd(2); if (rnd(2)) { g_cfg.tab = kTabHome; g_cfg.ntMode = rnd(3); } } g_themeSub = rnd(6); g_cfg.menuStyle = 2 + rnd(2); if (rnd(2) == 0) g_cfg.tab = kTabHome + rnd(14); FakeNav(rnd(3) != 0); g_navSub = rnd(3); g_hudSub = rnd(4); g_hudSel = rnd(WG_Count); FakeTimer(rnd(3), rnd(3) ? (float)rnd(5000) + rnd(1000) / 1000.f : 0.f, rnd(3) == 0, rnd(3) == 0, rnd(4) == 0); if (rnd(3) == 0) tmr::g_timer.hasBase = false; g_recSel = rnd(3) ? -1 : 2; g_cfg.wdTheme = rnd(3); g_cfg.wdAlarm = rnd(2); g_cfg.wdRound = rnd(21) / 10.f; g_cfg.wdTint = rnd(7) / 10.f; g_cfg.tmDigits = rnd(4); g_cfg.tmSplits = rnd(7); g_cfg.tmLabel = rnd(2); g_cfg.tmBest = rnd(2); g_cfg.tmBar = rnd(2); g_cfg.tmGrad = rnd(2); g_cfg.tmGlow = rnd(11) / 10.f; if (rnd(6) == 0) g_hudEdit = g_open; { Config& c = g_cfg; for (auto& w : c.wid) { w.on = rnd(2); w.look = rnd(&w == &c.wid[WG_Timer] ? 5 : 3); w.back = rnd(3); if (rnd(4) == 0) { w.x = rnd(101) / 100.f; w.y = rnd(101) / 100.f; } } for (bool* b : {&c.navOn, &c.navEnd, &c.foeWay, &c.foeDest, &c.foeLook, &c.foeState, &c.foeMain, &c.hideShow, &c.ghostOn, &c.dangOn, &c.dangState, &c.mapTurn, &c.cmpItems, &c.cmpHide}) *b = rnd(2); c.navStyle = rnd(4); c.ghostLook = rnd(3); c.dangStyle = rnd(3); c.escExit = rnd(6); c.mapRange = 8.f + rnd(43); auto& n = nav::g_nav; n.cam.pos = {(float)rnd(20) - 10, (float)rnd(9), (float)rnd(20) - 10}; n.ghost.p = {(float)rnd(8) - 4, 0, (float)rnd(8) - 4}; if (rnd(4) == 0) n.state = rnd(4); n.turn.kind = rnd(8); } g_wmSub = rnd(6); g_routeSub = rnd(4); g_overSub = rnd(3); g_cfg.menuRows = rnd(2); g_cfg.menuTabLook = rnd(3); g_cfg.menuTabH = 30.f + rnd(21); FakeGuide(rnd(2)); g_cfg.crossOn = g_cfg.keysOn = g_cfg.speedOn = rnd(2); g_cfg.guideStyle = rnd(3); if (rnd(3) == 0) { g_cfg.menuGroups.clear(); for (int q = rnd(9); q > 0; --q) MoveToGroup(rnd(kTabCount), rnd(kGroupCount)); } if (rnd(2)) { WmLook(rnd(12), g_cfg); g_cfg.wmPos = rnd(6); g_cfg.wmShow = rnd(4); g_cfg.wmEnter = rnd(2); g_cfg.wmFx = rnd(7); g_cfg.wmFxAll = rnd(2); g_cfg.wmStyle = rnd(5); g_cfg.wmColumn = rnd(2); g_cfg.wmEdge = rnd(4); g_cfg.wmFill = rnd(3); g_cfg.wmIcon = rnd(11); g_cfg.wmSpace = (float)rnd(9); g_cfg.wmOutline = rnd(2); g_cfg.wmUpper = rnd(2); g_cfg.wmFont = rnd(4); for (auto& e : kWmEls) g_cfg.*e.on = rnd(2); g_cfg.wmText = rnd(3) ? "ZenClient" : rnd(2) ? "{fps} \xff\xd0 {" : ""; } FakeWorld(rnd(3) != 0); world::g_world.rewinding = rnd(4) == 0; world::g_world.hold = rnd(4) ? 0 : rnd(32); g_cfg.senseOn = rnd(2); g_cfg.menuDecor = rnd(6); if (rnd(3) == 0) { g_cfg.menuFont = rnd(7); g_cfg.menuHide = rnd(33554432); g_cfg.blurBack = rnd(2); g_cfg.menuSideRight = rnd(2); } g_cfg.pvpMode = rnd(GM_Count); FakePvp(rnd(2), (float)rnd(120), (float)rnd(150), rnd(GM_Count)); g_snap.pvp.over = rnd(4) == 0; g_snap.pvp.hurts = rnd(9); }
+            if (rnd(3) == 0) { FakeNet(rnd(4)); g_netPage = rnd(4); { Config& c = g_cfg; for (bool* b : {&c.netTag, &c.netTagOwn, &c.netTagDist, &c.netTagItem, &c.netTagState, &c.netArrow, &c.netPingBeam, &c.netChatOn, &c.netChatBack, &c.netAccent, &c.homeQuick, &c.homeTabs, &c.homeInfo}) *b = rnd(2); c.netFigure = rnd(3); c.netChatPos = rnd(4); c.netChatRows = 2 + rnd(11); c.netHat = rnd(5); c.homeHide = rnd(512); c.netTagScale = 0.7f + rnd(12) / 10.f; } g_homePage = rnd(2); if (rnd(2)) g_cfg.tab = rnd(2) ? kTabNet : kTabHome; if (rnd(3) == 0) ChatToggle(); { std::lock_guard<std::mutex> lk(net::g_net.m); auto& n = net::g_net; for (auto& f : n.figures) { f.p = {(float)rnd(30) - 15, (float)rnd(9), (float)rnd(30) - 15}; f.flags = rnd(128); f.held = rnd(60) - 2; } for (auto& p : n.pings) p.p = {(float)rnd(30) - 15, (float)rnd(9), (float)rnd(30) - 15}; n.steam = rnd(4); n.able = rnd(4); n.starting = rnd(4) == 0; } } g_themeSub = rnd(6); g_cfg.menuStyle = 2 + rnd(2); if (rnd(2) == 0) g_cfg.tab = kTabHome + rnd(14); FakeNav(rnd(3) != 0); g_navSub = rnd(3); g_hudSub = rnd(4); g_hudSel = rnd(WG_Count); FakeTimer(rnd(3), rnd(3) ? (float)rnd(5000) + rnd(1000) / 1000.f : 0.f, rnd(3) == 0, rnd(3) == 0, rnd(4) == 0); if (rnd(3) == 0) tmr::g_timer.hasBase = false; g_recSel = rnd(3) ? -1 : 2; g_cfg.wdTheme = rnd(3); g_cfg.wdAlarm = rnd(2); g_cfg.wdRound = rnd(21) / 10.f; g_cfg.wdTint = rnd(7) / 10.f; g_cfg.tmDigits = rnd(4); g_cfg.tmSplits = rnd(7); g_cfg.tmLabel = rnd(2); g_cfg.tmBest = rnd(2); g_cfg.tmBar = rnd(2); g_cfg.tmGrad = rnd(2); g_cfg.tmGlow = rnd(11) / 10.f; if (rnd(6) == 0) g_hudEdit = g_open; { Config& c = g_cfg; for (auto& w : c.wid) { w.on = rnd(2); w.look = rnd(&w == &c.wid[WG_Timer] ? 5 : 3); w.back = rnd(3); if (rnd(4) == 0) { w.x = rnd(101) / 100.f; w.y = rnd(101) / 100.f; } } for (bool* b : {&c.navOn, &c.navEnd, &c.foeWay, &c.foeDest, &c.foeLook, &c.foeState, &c.foeMain, &c.hideShow, &c.ghostOn, &c.dangOn, &c.dangState, &c.mapTurn, &c.cmpItems, &c.cmpHide}) *b = rnd(2); c.navStyle = rnd(4); c.ghostLook = rnd(3); c.dangStyle = rnd(3); c.escExit = rnd(6); c.mapRange = 8.f + rnd(43); auto& n = nav::g_nav; n.cam.pos = {(float)rnd(20) - 10, (float)rnd(9), (float)rnd(20) - 10}; n.ghost.p = {(float)rnd(8) - 4, 0, (float)rnd(8) - 4}; if (rnd(4) == 0) n.state = rnd(4); n.turn.kind = rnd(8); } g_wmSub = rnd(6); g_routeSub = rnd(4); g_overSub = rnd(3); g_cfg.menuRows = rnd(2); g_cfg.menuTabLook = rnd(3); g_cfg.menuTabH = 30.f + rnd(21); FakeGuide(rnd(2)); g_cfg.crossOn = g_cfg.keysOn = g_cfg.speedOn = rnd(2); g_cfg.guideStyle = rnd(3); if (rnd(3) == 0) { g_cfg.menuGroups.clear(); for (int q = rnd(9); q > 0; --q) MoveToGroup(rnd(kTabCount), rnd(kGroupCount)); } if (rnd(2)) { WmLook(rnd(12), g_cfg); g_cfg.wmPos = rnd(6); g_cfg.wmShow = rnd(4); g_cfg.wmEnter = rnd(2); g_cfg.wmFx = rnd(7); g_cfg.wmFxAll = rnd(2); g_cfg.wmStyle = rnd(5); g_cfg.wmColumn = rnd(2); g_cfg.wmEdge = rnd(4); g_cfg.wmFill = rnd(3); g_cfg.wmIcon = rnd(11); g_cfg.wmSpace = (float)rnd(9); g_cfg.wmOutline = rnd(2); g_cfg.wmUpper = rnd(2); g_cfg.wmFont = rnd(4); for (auto& e : kWmEls) g_cfg.*e.on = rnd(2); g_cfg.wmText = rnd(3) ? "ZenClient" : rnd(2) ? "{fps} \xff\xd0 {" : ""; } FakeWorld(rnd(3) != 0); world::g_world.rewinding = rnd(4) == 0; world::g_world.hold = rnd(4) ? 0 : rnd(32); g_cfg.senseOn = rnd(2); g_cfg.menuDecor = rnd(6); if (rnd(3) == 0) { g_cfg.menuFont = rnd(7); g_cfg.menuHide = rnd(33554432); g_cfg.blurBack = rnd(2); g_cfg.menuSideRight = rnd(2); } g_cfg.pvpMode = rnd(GM_Count); FakePvp(rnd(2), (float)rnd(120), (float)rnd(150), rnd(GM_Count)); g_snap.pvp.over = rnd(4) == 0; g_snap.pvp.hurts = rnd(9); }
         io.AddMousePosEvent((float)rnd((int)g_w), (float)rnd((int)g_h));
         if (rnd(4) == 0) io.AddMouseWheelEvent(0, (float)(rnd(7) - 3));
         Frame(1);
@@ -1135,12 +1113,12 @@ static void Styles(const std::string& dir) {
     FakePvp(true, 66, 0); g_snap.pvp.foe[1].respawn = 2.4f; g_snap.pvp.over = g_snap.pvp.won = true; shot(90);
     FakePvp(true, 0, 90); g_snap.pvp.over = g_snap.pvp.dead = true; shot(90);
     SavePng(Grid(v, 2), dir + "\\pvp.png"); v.clear();
-    for (int m = 1; m < kShortModes; ++m) { FakePvp(true, 70, 100, m); if (m == GM_OneShot) g_snap.pvp.foe[1].respawn = 3; g_snap.pvp.hidden = m == GM_Survive; shot(90); }
+    for (int m = 1; m < GM_Count; ++m) { FakePvp(true, 70, 100, m); if (m == GM_OneShot) g_snap.pvp.foe[1].respawn = 3; g_snap.pvp.hidden = m == GM_Survive; shot(90); }
     SavePng(Grid(v, 2, 2), dir + "\\hud.png"); v.clear();
-    for (int m = GM_Waves; m < kShortModes; ++m) { FakePvp(true, 0, 100, m); g_snap.pvp.over = true; g_snap.pvp.record = m == GM_Waves; g_snap.pvp.cheated = m == GM_Time; shot(90); }
+    for (int m = GM_Waves; m < GM_Count; ++m) { FakePvp(true, 0, 100, m); g_snap.pvp.over = true; g_snap.pvp.record = m == GM_Waves; g_snap.pvp.cheated = m == GM_Time; shot(90); }
     SavePng(Grid(v, 3, 2), dir + "\\over.png"); v.clear();
     FakePvp(false);
-    for (int m = 0; m < kShortModes; ++m) { Fresh(); FakeMenu(); g_w = 860; g_h = 1000; g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 950; g_cfg.tab = kTabPvp; g_cfg.pvpMode = m; UiSetMenuOpen(true); shot(90); }
+    for (int m = 0; m < GM_Count; ++m) { Fresh(); FakeMenu(); g_w = 860; g_h = 1000; g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 950; g_cfg.tab = kTabPvp; g_cfg.pvpMode = m; UiSetMenuOpen(true); shot(90); }
     SavePng(Grid(v, 4), dir + "\\modes.png"); v.clear();
     for (int k = 0; k < 6; ++k) {
         Fresh(); if (k == 1) FakeMenu(); else FakeGame(); g_w = 860; g_h = k == 5 ? 480 : 1000; if (k == 5) g_w = 640; g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 950; g_cfg.tab = kTabItems;
@@ -1205,42 +1183,32 @@ static void Perf() {
     Fresh(); g_cfg.customUi = true; FakePause(3); run("custom pause menu"); Fresh(); FakeMenu(true); g_cfg.customUi = true;
 #endif
     UiSetMenuOpen(true);
-    static const char* n[] = {"tab visuals", "tab player", "tab resources", "tab interface", "tab theme", "tab client", "tab configs", "tab notifications", "tab key binds", "tab pvp", "tab items", "tab home", "tab map", "tab time", "tab rules", "tab statistics", "tab watermark", "tab search", "tab route", "tab training", "tab overlay", "tab navigator", "tab escape", "tab ghost", "tab hud studio", "tab houses"};
+    static const char* n[] = {"tab visuals", "tab player", "tab resources", "tab interface", "tab theme", "tab client", "tab configs", "tab notifications", "tab key binds", "tab pvp", "tab items", "tab home", "tab map", "tab time", "tab rules", "tab statistics", "tab watermark", "tab search", "tab route", "tab training", "tab overlay", "tab navigator", "tab escape", "tab ghost", "tab hud studio", "tab friends"};
     for (int i = 0; i < kTabCount; ++i) { g_cfg.tab = i; run(n[i]); }
 #ifndef ZEN_BASE
     g_cfg.menuDecor = 4; run("window, matrix");
 #endif
 }
 
-static void ShotsNights(const std::string& dir) {
+#ifndef ZEN_BASE
+static void ShotsNet(const std::string& dir) {
     std::vector<Image> v; auto shot = [&](int n) { Image i; Frame(n, &i); v.push_back(std::move(i)); };
-    g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h);
-    for (int k = 0; k < 3; ++k) { Fresh(); FakeGame(); FakeNav(true); g_snap.esp.clear(); FakeNight(true, k); { auto& vv = nights::g_nights.v; const P3 c{0, 0, -4}; vv.me = c; for (size_t i = 0; i < vv.things.size(); ++i) vv.things[i].p = {c.x - 6 + 2.5f * i, c.y, c.z + 7 + (i % 3) * 2}; vv.exit = {c.x + 5, c.y, c.z + 11}; vv.engine = {c.x - 3, c.y, c.z + 9}; } shot(120); }
-    { FakeNight(true, 0); nights::g_nights.v.titleT = 3; nights::g_nights.v.rules.boss = true; nights::g_nights.v.rules.curses = 0x5; shot(60); }
-    SavePng(Grid(v, 2, 2), dir + "\\n_hud.png"); v.clear();
-    for (int k = 0; k < 4; ++k) { Fresh(); FakeGame(); g_snap.esp.clear(); FakeNight(true, k == 1 ? 1 : 0, k == 1 ? nights::ST_Shop : k == 0 ? nights::ST_Pick : nights::ST_Over); if (k == 3) { g_w = 800; g_h = 600; UiOnResize(g_w, g_h); FakeNight(true, 1, nights::ST_Shop); } shot(120); }
-    SavePng(v[3], dir + "\\n_small.png"); v.pop_back(); g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h); SavePng(Grid(v, 2, 2), dir + "\\n_rest.png"); v.clear();
+    // the tab: no Steam, no room, a room, a run; the chat, the look, the rules
     for (int k = 0; k < 8; ++k) {
-        UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); if (k != 1) FakeNight(true, k < 3 ? k : 0); g_w = 860; g_h = 1500; g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 1500; g_cfg.tab = k == 7 ? kTabPvp : kTabHome; g_cfg.ntMode = k < 3 ? k : 0; g_ntPage = k < 1 ? 0 : k < 3 ? 1 : k == 3 ? 2 : k == 4 || k == 5 ? 3 : 4; if (k == 2) g_cfg.god = true;
-        if (k == 4 || k == 5) { g_ed = Editor(); g_ed.loaded = true; std::string w; house::Parse(house::ReadyText(k == 4 ? house::MP_Manor : house::MP_Ward), g_ed.p, &w); g_ed.tool = k == 4 ? ET_Room : ET_Prop; }
-        UiSetMenuOpen(true); shot(120);
+        UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); FakeNet(k == 0 ? 0 : k == 1 ? 1 : k == 2 ? 2 : 3); g_w = k == 7 ? 660 : 860; g_h = 1150; UiOnResize(g_w, g_h); g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 1130; g_cfg.tab = kTabNet;
+        g_netPage = k < 4 || k == 7 ? 0 : k - 3; UiSetMenuOpen(true); shot(120);
     }
-    SavePng(Grid(v, 4), dir + "\\n_tab.png"); v.clear();
-    for (int k = 0; k < 4; ++k) { UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); if (k) { FakeNight(true, 1); g_snap.pvp = PvpSnap(); nights::g_nights.v.on = false; g_cfg.ntMode = 1; } g_w = k == 2 ? 660 : 860; g_h = k == 3 ? 900 : 620; g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = k == 3 ? 880 : 600; g_cfg.tab = kTabHome; if (k == 3) { g_cfg.homeArt = false; g_cfg.homeHide = 0x1A8; g_cfg.homeFirst = 1; } UiSetMenuOpen(true); shot(120); }
-    SavePng(Grid(v, 2), dir + "\\n_home.png");
-}
-static void ShotsHomes(const std::string& dir) {
-    std::vector<Image> v; auto shot = [&](int n) { Image i; Frame(n, &i); v.push_back(std::move(i)); };
-    for (int k = 0; k < 8; ++k) {
-        UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); g_w = k == 6 ? 660 : 860; g_h = 980; UiOnResize(g_w, g_h); g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 960; g_cfg.tab = kTabHomes; g_hmPage = k < 4 ? k : 0;
-        g_cfg.hmMap = k < 4 ? 3 + k : k == 4 ? house::MP_Random : k == 5 ? house::MP_Maze : k == 6 ? house::MP_Ward : house::MP_Own; g_cfg.hmSize = k == 5 ? 4 : 3; g_cfg.hmSeed = 5; UiSetMenuOpen(true); shot(120);
+    SavePng(Grid(v, 4), dir + "\\net_tab.png"); v.clear();
+    for (int k = 0; k < 2; ++k) { UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); FakeNet(k + 1); g_w = 860; g_h = 700; UiOnResize(g_w, g_h); g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 680; g_cfg.tab = kTabHome; UiSetMenuOpen(true); shot(120); }
+    SavePng(Grid(v, 2), dir + "\\net_home.png"); v.clear(); UiSetMenuOpen(false); g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h);
+    // the friends in the game
+    for (int k = 0; k < 4; ++k) {
+        Frame(40); Fresh(); FakeGame(); FakeNav(true); g_snap.esp.clear(); FakeNet(3); g_cfg.watermark = false; g_cfg.netFigure = k == 1 ? 2 : k == 3 ? 1 : 0; g_cfg.netTagOwn = k != 1; g_cfg.netChatPos = k; g_cfg.netChatBack = k != 2; g_cfg.netTagScale = k == 3 ? 1.5f : 1.f;
+        Frame(30); if (k == 3) { ChatToggle(); strcpy(g_netSay, "Ключ у меня, иду к двери"); } shot(60); if (k == 3) UiSetMenuOpen(false);
     }
-    SavePng(Grid(v, 4), dir + "\\hm_tab.png"); v.clear(); g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h);
-    for (int k = 0; k < 4; ++k) { UiSetMenuOpen(false); Fresh(); FakeGame(); FakeNav(true); g_snap.esp.clear(); FakeHome(true, k == 1 ? house::MP_Ward : house::MP_Manor); g_cfg.hmMarks = 2; g_cfg.hmTags = 2; g_cfg.ntMiniFoes = true;
-        if (k == 0) { auto& n = nights::g_nights; n.v.me = {0, 0, -4}; int q = 0; for (auto& m : homes::g_home.marks) m.p = {-7.f + 3.4f * q, 2, 6.f + 2 * (q % 3)}, ++q; n.origin = {-20, 0, -14}; }
-        if (k == 2) { homes::g_home.lair = true; nights::g_nights.away = false; homes::g_home.hint = "чтобы вернуться в дом"; homes::g_home.hold = 0.5f; homes::g_home.hidden = true; } if (k == 3) { homes::g_home.building = true; homes::g_home.on = false; } shot(120); }
-    SavePng(Grid(v, 2, 2), dir + "\\hm_game.png");
+    SavePng(Grid(v, 2), dir + "\\net_game.png"); FakeNet(0); FakeNav(false); Fresh();
 }
+#endif
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -1282,7 +1250,7 @@ int main(int argc, char** argv) {
     } else if (mode == "perf") Perf();
 #ifndef ZEN_BASE
     else if (mode == "shots") Shots(arg);
-    if (mode == "nights") ShotsNights(arg); else if (mode == "homes") ShotsHomes(arg); else if (mode == "nav") Nav311(arg); else if (mode == "timer") Timer312(arg); else if (mode == "buttons") Shots313(arg);
+    if (mode == "net") ShotsNet(arg); else if (mode == "nav") Nav311(arg); else if (mode == "timer") Timer312(arg); else if (mode == "buttons") Shots313(arg);
     else if (mode == "styles") Styles(arg);
     else if (mode == "click") Clicks();
     else if (mode == "look") Look30();

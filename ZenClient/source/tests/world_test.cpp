@@ -88,7 +88,7 @@ struct ItemCache { uint32_t col; uint32_t go; std::string label; int cat; };
 std::vector<NpcCache> g_npcs;
 std::vector<ItemCache> g_items;
 unsigned g_autoMask = 0;
-namespace pvp { bool on = false, over = false, cheated = false; bool On() { return on; } bool Arcade() { return on; } }
+namespace pvp { bool on = false, over = false, cheated = false; bool On() { return on; } }
 bool g_needItems = false;
 const char *GAME = "", *UI_DLL = "";
 bool God() { return g_cfg.god; }
@@ -96,6 +96,7 @@ bool Invis() { return g_cfg.invisible; }
 bool Frozen() { return g_cfg.freezeEnemies; }
 bool Fast() { return g_cfg.speed; }
 template <typename T> bool Hook(void* t, void*, T**) { return t != nullptr; }
+namespace co { static int escaped = -1; void Escaped(int e) { escaped = e; } bool Wants() { return false; } }
 #include "../src/features_timer.inl"
 #include "../src/features_world.inl"
 int g_inHand = -1, g_gives = 0;

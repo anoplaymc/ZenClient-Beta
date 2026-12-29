@@ -2,6 +2,10 @@
 // driven by hooks on per-frame Update methods.
 #include "features.hpp"
 #include "native.hpp"
+#include "steam.hpp"
+#include "version.hpp"
+#include <cstddef>
+#include <utility>
 #include <ctime>
 #include "unity.hpp"
 #include "log.hpp"
@@ -16,8 +20,6 @@
 #include <functional>
 #include <map>
 #include <unordered_map>
-#include "nights.hpp"
-#include "homes.hpp"
 
 using U::V3;
 
@@ -113,13 +115,10 @@ std::vector<NpcCache> g_npcs;
 unsigned g_autoMask = 0;
 bool g_needItems = false;                 // the search or the route looks for things lying in the level
 bool Held(int act) { return g_autoMask >> act & 1; }
-// What a long mode holds: these are its rules, not the help of the client.
-bool g_modeGod = false, g_modeInvis = false, g_modeFreeze = false;
-float g_modeSpeed = 1.f;
 bool Helped() { return g_cfg.god || g_cfg.invisible || g_cfg.freezeEnemies || g_cfg.fly || g_cfg.noclip || g_cfg.speed || g_cfg.timeOn || g_autoMask; }
-bool God() { return g_cfg.god || Held(world::WD_God) || g_modeGod; }
-bool Invis() { return g_cfg.invisible || Held(world::WD_Invisible) || g_modeInvis; }
-bool Frozen() { return g_cfg.freezeEnemies || Held(world::WD_Freeze) || g_modeFreeze; }
+bool God() { return g_cfg.god || Held(world::WD_God); }
+bool Invis() { return g_cfg.invisible || Held(world::WD_Invisible); }
+bool Frozen() { return g_cfg.freezeEnemies || Held(world::WD_Freeze); }
 bool Fast() { return g_cfg.speed || Held(world::WD_Speed); }
 std::vector<ItemCache> g_items;
 bool g_frozenApplied = false;
@@ -1100,17 +1099,22 @@ void Watch(int frame) {
 }
 } // namespace pz
 
+// Playing together (features_net.inl): what the older files tell it.
+namespace co {
+bool Forced(Il2CppString* key, int& value);      // the settings of a shared run
+void Called(int call, Il2CppObject* self);       // net::kCalls
+void Escaped(int exit);
+bool Wants();
+}
 #include "modes.hpp"
 #include "features_pvp.inl"
 #include "items.hpp"
 #include "features_timer.inl"
 #include "features_items.inl"
 #include "features_world.inl"
-#include "features_house.inl"
-#include "features_nights.inl"
-#include "features_homes.inl"
 #include "features_guide.inl"
 #include "features_nav.inl"
+#include "features_net.inl"
 
 // ---------------------------------------------------------------- dev commands
 void DevLog(const char* what) { LOG("dev: %s", what); }
@@ -1336,6 +1340,7 @@ void MainTick() {
     wr::Tick(dt);
     gd::Tick();
     nv::Tick();
+    co::Tick();
     UpdateFreeze();
     UpdateGodUpkeep(dt);
     UpdateCustomUi(dt);
@@ -1408,7 +1413,7 @@ bool g_fpsSpeedScaled = false;
 using AxisFn = float (*)(Il2CppString*, const MethodInfo*);
 AxisFn o_GetAxis = nullptr, o_GetAxisRaw = nullptr;
 void ScaleSpeedOnce() {
-    const float k = (Fast() ? g_cfg.speedMul : 1.f) * g_modeSpeed;
+    const float k = Fast() ? g_cfg.speedMul : 1.f;
     if (!g_fpsInUpdate || g_fpsSpeedScaled || k == 1.f || off_moveSpeed < 0) return;
     il2::At<float>(g_fpsInUpdate, off_moveSpeed) *= k;
     g_fpsSpeedScaled = true;
@@ -1605,7 +1610,6 @@ void ActionGame(int act) {
     });
 }
 
-void ActionNights(int act, int i) { PostMain([=] { nt::Do(act, i); }); }
 void ActionPvp(bool start, int mode) { PostMain([start, mode] { if (start) pvp::Start(false, mode); else pvp::Leave(); }); }
 
 void ActionWorld(int act, float x, float y, float z, const std::string& name) { PostMain([=] { wr::Do(act, x, y, z, name); }); }
@@ -1614,6 +1618,7 @@ void ActionGiveItem(int i) { PostMain([i] { items::Give(i); }); }
 void ActionGuide(int act, int i, const std::string& name) { PostMain([=] { gd::Do(act, i, name); }); }
 void ActionRoute(const guide::Route& r, bool keep) { PostMain([=] { gd::walk.Set(r, keep); gd::thingT = 0; }); }
 void ActionNav(int act, const std::string& file, const std::string& name) { PostMain([=] { nv::Do(act, file, name); }); }
+void ActionNet(int act, uint64_t id, const std::string& text) { PostMain([=] { co::Do(act, id, text); }); }
 void ActionTimer(int act, int exit, int diff) { PostMain([=] { ti::Do(act, exit, diff); }); }
 void ActionKit(const guide::Kit& k) { PostMain([k] { gd::kit = k; }); }
 
@@ -1731,8 +1736,6 @@ bool FeaturesInit() {
     }
     Hook(il2::Fn(k_PlayerStatus, "NormalDeath", 0), reinterpret_cast<void*>(&pvp::hk_NormalDeath), &pvp::o_NormalDeath);
     pvp::Init();
-    nt::Init();
-    hm::Init();
     items::Init();
     ti::Init();
     LOG("features init done (drivers ok=%d)", any ? 1 : 0);

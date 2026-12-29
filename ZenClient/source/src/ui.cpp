@@ -2,11 +2,10 @@
 #include "ui.hpp"
 #include "state.hpp"
 #include "features.hpp"
-#include "nights.hpp"
-#include "homes.hpp"
 #include <functional>
 #include "version.hpp"
 #include "log.hpp"
+#include "net.hpp"
 #include "blur.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -178,7 +177,7 @@ void TextWrapped(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const char* t, fl
 float WrappedHeight(ImFont* f, const char* t, float w) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, w, t).y; }
 
 // ------------------------------------------------------------------ icons (vector)
-enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM, IC_NAVI, IC_EXIT, IC_GHOST, IC_HUD, IC_HIDE, IC_PLAY, IC_STAR, IC_HEART, IC_POWER, IC_CART, IC_HOUSE };
+enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM, IC_NAVI, IC_EXIT, IC_GHOST, IC_HUD, IC_HIDE, IC_PLAY, IC_STAR, IC_HEART, IC_POWER, IC_CART, IC_PEOPLE };
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     float th = 1.6f * S;
     switch (ic) {
@@ -291,11 +290,12 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
         dl->PathLineTo(ImVec2(c.x + r * 0.85f, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x + r * 0.1f, c.y + r * 0.95f)); dl->PathLineTo(ImVec2(c.x - r * 0.08f, c.y + r * 0.08f)); dl->PathLineTo(ImVec2(c.x - r * 0.95f, c.y - r * 0.1f));
         dl->PathStroke(col, ImDrawFlags_Closed, th);
         break;
-    case IC_HOUSE:             // two storeys, windows and a door
-        dl->PathLineTo(ImVec2(c.x - r * 0.75f, c.y + r * 0.9f)); dl->PathLineTo(ImVec2(c.x - r * 0.75f, c.y - r * 0.45f)); dl->PathLineTo(ImVec2(c.x, c.y - r)); dl->PathLineTo(ImVec2(c.x + r * 0.75f, c.y - r * 0.45f)); dl->PathLineTo(ImVec2(c.x + r * 0.75f, c.y + r * 0.9f));
-        dl->PathStroke(col, ImDrawFlags_Closed, th);
-        for (int i = -1; i < 2; i += 2) dl->AddRectFilled(ImVec2(c.x + (i * 0.36f - 0.14f) * r, c.y - r * 0.30f), ImVec2(c.x + (i * 0.36f + 0.14f) * r, c.y + r * 0.02f), col);
-        dl->AddRectFilled(ImVec2(c.x - r * 0.18f, c.y + r * 0.32f), ImVec2(c.x + r * 0.18f, c.y + r * 0.9f), col);
+    case IC_PEOPLE:            // two of them
+        for (int i = 1; i >= 0; --i) {
+            const ImVec2 q(c.x + (i ? 0.42f : -0.28f) * r, c.y + (i ? -0.08f : 0.f) * r); const float k = i ? r * 0.82f : r;
+            dl->AddCircle(ImVec2(q.x, q.y - k * 0.42f), k * 0.36f, col, 18, th);
+            dl->PathArcTo(ImVec2(q.x, q.y + k * 0.85f), k * 0.62f, i ? -IM_PI * 0.62f : -IM_PI, 0.f, 14); dl->PathStroke(col, 0, th);
+        }
         break;
     case IC_EXIT:
         dl->PathLineTo(ImVec2(c.x + r * 0.05f, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x - r * 0.8f, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x - r * 0.8f, c.y + r * 0.9f)); dl->PathLineTo(ImVec2(c.x + r * 0.05f, c.y + r * 0.9f)); dl->PathStroke(col, 0, th);
@@ -906,7 +906,7 @@ const TabDef kTabs[] = {
     {"Кейбинды", "Действия и функции на клавишах", IC_KEYS},
     {"Режимы", "Дуэли с Дедом, волны и выживание", IC_TARGET},
     {"Предметы", "Любой предмет сразу в руки", IC_BOX},
-    {"Главная", "Долгие режимы, прокачка, свои карты и быстрые функции", IC_HOME},
+    {"Главная", "Состояние забега, быстрые функции и разделы", IC_HOME},
     {"Карта", "Рисуется сама, а клик переносит на место", IC_MAP},
     {"Время", "Перемотка забега назад", IC_CLOCK},
     {"Автоматика", "Правила «если… то…»: клиент реагирует сам", IC_BOLT},
@@ -920,9 +920,9 @@ const TabDef kTabs[] = {
     {"Побег", "Что сделано у каждого выхода и что дальше", IC_EXIT},
     {"Призрак", "Ваш прошлый забег идёт рядом с вами", IC_GHOST},
     {"Студия HUD", "Компас, мини-карта и другие виджеты в любом месте экрана", IC_HUD},
-    {"Дома", "Обычная Гренни в другом доме: дверь, машина, паучиха", IC_HOUSE},
+    {"Друзья", "Игра вдвоём и больше: комната, приглашения, чат", IC_PEOPLE},
 };
-const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16, kTabFind = kTabFindId, kTabRoute = kTabRouteId, kTabTrain = 19, kTabOver = 20, kTabNavi = kTabNaviId, kTabEscape = kTabEscapeId, kTabGhost = kTabGhostId, kTabHud = kTabHudId, kTabHomes = kTabHomesId;
+const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16, kTabFind = kTabFindId, kTabRoute = kTabRouteId, kTabTrain = 19, kTabOver = 20, kTabNavi = kTabNaviId, kTabEscape = kTabEscapeId, kTabGhost = kTabGhostId, kTabHud = kTabHudId, kTabNet = kTabNetId;
 const char* TabTitle(int i) { return kTabs[std::clamp(i, 0, kTabCount - 1)].name; }
 int TabTotal() { return kTabCount; }
 // The groups of the first row. A tab can be moved to another one.
@@ -1200,8 +1200,7 @@ void TabClient() {
 #include "ui_nav.inl"
 #include "ui_hud.inl"
 #include "ui_timer.inl"
-#include "ui_nights.inl"
-#include "ui_homes.inl"
+#include "ui_net.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1231,7 +1230,7 @@ void DrawTab(int i) {
     case kTabEscape: TabEscape(); break;
     case kTabGhost: TabGhost(); break;
     case kTabHud: TabHud(); break;
-    case kTabHomes: TabHomes(); break;
+    case kTabNet: TabNet(); break;
     }
 }
 
@@ -1666,7 +1665,7 @@ void UiKeyDown(int vk) {
 bool UiWantsInput() {
     bool inMenu;
     { std::lock_guard<std::mutex> lk(g_snap.mtx); inMenu = (g_snap.inMainMenu && !g_snap.uiSuspended) || g_snap.inPause; }
-    return g_open || g_disclaimerOpen || (g_cfg.customUi && inMenu);
+    return g_open || g_chatOpen || g_disclaimerOpen || (g_cfg.customUi && inMenu);
 }
 
 bool UiCustomActive() {
@@ -1677,6 +1676,7 @@ bool UiCustomActive() {
 
 void UiSetMenuOpen(bool open) {
     if (g_hudEdit) { g_hudEdit = false; if (!open && g_open) return; }      // the first press only leaves the editor
+    if (!open) g_chatOpen = false;
     g_open = open;
     g_menuOpen = open;
     if (!open) g_dragging = false;
@@ -1694,6 +1694,7 @@ void UiFrame(float dt) {
     GuideSync();
     NavSync();
     NavRead();
+    NetRead();
     for (auto& b : g_box) b.on = false;
     if (!UiCapturingKey()) g_bindCapture = -1;
     if (!g_open && ThemePreviewActive()) {   // the menu was closed without a decision
@@ -1709,10 +1710,11 @@ void UiFrame(float dt) {
     DrawDisclaimer(disp);
     DrawWatermark(ImGui::GetForegroundDrawList(), disp);
     DrawPvp(ImGui::GetBackgroundDrawList(), disp);
-    DrawNights(ImGui::GetBackgroundDrawList(), disp);
     DrawWorld(ImGui::GetBackgroundDrawList(), disp);
     DrawDanger(ImGui::GetBackgroundDrawList(), disp);
     DrawNav(ImGui::GetBackgroundDrawList(), disp);
+    DrawFriends(ImGui::GetBackgroundDrawList(), disp);
+    DrawChat(disp);
     DrawGuide(ImGui::GetBackgroundDrawList(), disp);
     DrawHud(ImGui::GetForegroundDrawList(), disp);
     DrawRadar(ImGui::GetForegroundDrawList(), disp);

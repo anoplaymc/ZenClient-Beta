@@ -80,9 +80,8 @@ const BindInfo kBinds[BA_Count] = {
     {"bind_widgets", "Виджеты", "Прячет и возвращает все виджеты «Студии HUD»", nullptr},
     {"bind_timer", "Таймер забега", "Включает и выключает таймер ZenClient", nullptr},
     {"bind_native", "Интерфейс игры / ZenClient", "В главном меню и ESC-меню показывает оригинальный вид, второе нажатие возвращает", nullptr},
-    {"bind_night_stun", "Долгие режимы: оглушение", "Пока клавиша не назначена, работает Q", nullptr},
-    {"bind_night_dash", "Долгие режимы: рывок", "Пока клавиша не назначена, работает F", nullptr},
-    {"bind_night_leave", "Долгие режимы: уйти с добычей", "Держать у выхода. Пока клавиша не назначена, работает E", nullptr},
+    {"bind_net_chat", "Чат с друзьями", "Строка для сообщения прямо во время забега", nullptr},
+    {"bind_net_ping", "Метка для друзей", "Показывает всем в комнате место, на которое вы смотрите", nullptr},
     {"bind_slot1", "Быстрый предмет 1", nullptr, nullptr}, {"bind_slot2", "Быстрый предмет 2", nullptr, nullptr}, {"bind_slot3", "Быстрый предмет 3", nullptr, nullptr},
     {"bind_slot4", "Быстрый предмет 4", nullptr, nullptr}, {"bind_slot5", "Быстрый предмет 5", nullptr, nullptr}, {"bind_slot6", "Быстрый предмет 6", nullptr, nullptr},
 };
@@ -381,7 +380,7 @@ Entry g_entries[] = {
     {"blur_back", 'b', &g_cfg.blurBack},
     // PvP
     {"pvp_mode", 'i', &g_cfg.pvpMode, 0, 6},
-    {"nt_mode", 'i', &g_cfg.ntMode, 0, 2}, {"home_art", 'b', &g_cfg.homeArt}, {"home_quick", 'b', &g_cfg.homeQuick}, {"home_tabs", 'b', &g_cfg.homeTabs}, {"home_info", 'b', &g_cfg.homeInfo}, {"home_first", 'i', &g_cfg.homeFirst, 0, 1}, {"home_hide", 'i', &g_cfg.homeHide, 0, 511},
+    {"home_quick", 'b', &g_cfg.homeQuick}, {"home_tabs", 'b', &g_cfg.homeTabs}, {"home_info", 'b', &g_cfg.homeInfo}, {"home_first", 'i', &g_cfg.homeFirst, 0, 1}, {"home_hide", 'i', &g_cfg.homeHide, 0, 511},
     {"pvp_best_wave", 'i', &g_cfg.pvpBestWave, 0, 9999},
     {"pvp_best_kills", 'i', &g_cfg.pvpBestKills, 0, 9999},
     {"pvp_best_time", 'f', &g_cfg.pvpBestTime, 0.f, 86400.f},
@@ -396,16 +395,6 @@ Entry g_entries[] = {
     {"pvp_grab", 'b', &g_cfg.pvpGrab},
     {"pvp_heal", 'b', &g_cfg.pvpHeal},
     {"pvp_fx", 'b', &g_cfg.pvpFx},
-    {"pvp_map", 'i', &g_cfg.pvpMap, 0, 11},
-    {"hm_map", 'i', &g_cfg.hmMap, 1, 11}, {"hm_size", 'i', &g_cfg.hmSize, 0, 4}, {"hm_look", 'i', &g_cfg.hmLook, 0, 4}, {"hm_seed", 'i', &g_cfg.hmSeed, 1, 999999}, {"hm_fresh", 'b', &g_cfg.hmFresh},
-    {"hm_diff", 'i', &g_cfg.hmDiff, 0, 5}, {"hm_granny", 'b', &g_cfg.hmGranny}, {"hm_grandpa", 'i', &g_cfg.hmGrandpa, 0, 2}, {"hm_days", 'i', &g_cfg.hmDays, 0, 5}, {"hm_door", 'b', &g_cfg.hmDoor}, {"hm_car", 'b', &g_cfg.hmCar}, {"hm_lair", 'b', &g_cfg.hmLair},
-    {"hm_deep", 'i', &g_cfg.hmDeep, 0, 3}, {"hm_spread", 'i', &g_cfg.hmSpread, 0, 2}, {"hm_extra", 'i', &g_cfg.hmExtra, 0, 8}, {"hm_bow", 'b', &g_cfg.hmBow}, {"hm_spray", 'b', &g_cfg.hmSpray}, {"hm_marks", 'i', &g_cfg.hmMarks, 0, 2}, {"hm_tags", 'i', &g_cfg.hmTags, 0, 2}, {"hm_count", 'b', &g_cfg.hmCount},
-    {"nt_map", 'i', &g_cfg.ntMap, 0, 11}, {"nt_lives", 'i', &g_cfg.ntLives, 1, 9}, {"nt_size", 'i', &g_cfg.ntSize, 0, 4}, {"nt_length", 'f', &g_cfg.ntLength, 0.5f, 2.f}, {"nt_curses", 'b', &g_cfg.ntCurses},
-    {"nt_bright", 'f', &g_cfg.ntBright, 0.2f, 2.5f}, {"nt_ambient", 'f', &g_cfg.ntAmbient, 0.f, 1.f}, {"nt_lamp_r", 'f', &g_cfg.ntLampCol[0], 0.f, 1.f}, {"nt_lamp_g", 'f', &g_cfg.ntLampCol[1], 0.f, 1.f}, {"nt_lamp_b", 'f', &g_cfg.ntLampCol[2], 0.f, 1.f},
-    {"nt_flicker", 'b', &g_cfg.ntFlicker}, {"nt_lantern", 'b', &g_cfg.ntLantern}, {"nt_lantern_k", 'f', &g_cfg.ntLanternK, 0.1f, 2.f},
-    {"nt_hud", 'b', &g_cfg.ntHud}, {"nt_hud_accent", 'b', &g_cfg.ntHudAccent}, {"nt_marks", 'b', &g_cfg.ntMarks}, {"nt_note", 'b', &g_cfg.ntNote}, {"nt_hud_pos", 'i', &g_cfg.ntHudPos, 0, 3}, {"nt_hud_scale", 'f', &g_cfg.ntHudScale, 0.7f, 1.6f}, {"nt_hud_alpha", 'f', &g_cfg.ntHudAlpha, 0.f, 1.f}, {"nt_hud_round", 'f', &g_cfg.ntHudRound, 0.f, 26.f},
-    {"nt_mini", 'b', &g_cfg.ntMini}, {"nt_mini_turn", 'b', &g_cfg.ntMiniTurn}, {"nt_mini_foes", 'b', &g_cfg.ntMiniFoes}, {"nt_mini_pos", 'i', &g_cfg.ntMiniPos, 0, 3}, {"nt_mini_size", 'f', &g_cfg.ntMiniSize, 120.f, 400.f}, {"nt_mini_alpha", 'f', &g_cfg.ntMiniAlpha, 0.f, 1.f},
-    {"nt_col_r", 'f', &g_cfg.ntCol[0], 0.f, 1.f}, {"nt_col_g", 'f', &g_cfg.ntCol[1], 0.f, 1.f}, {"nt_col_b", 'f', &g_cfg.ntCol[2], 0.f, 1.f},
     {"world_log", 'b', &g_cfg.worldLog},
     {"rewind_speed", 'f', &g_cfg.rewindSpeed, 1.f, 8.f},
     {"rewind_foes", 'b', &g_cfg.rewindFoes},
@@ -443,6 +432,13 @@ Entry g_entries[] = {
     {"esc_exit", 'i', &g_cfg.escExit, 0, 5}, {"esc_help", 'b', &g_cfg.escHelp}, {"esc_tell", 'b', &g_cfg.escTell},
     {"ghost_rec", 'b', &g_cfg.ghostRec}, {"ghost_on", 'b', &g_cfg.ghostOn}, {"ghost_loop", 'b', &g_cfg.ghostLoop}, {"ghost_file", 's', &g_cfg.ghostFile}, {"ghost_look", 'i', &g_cfg.ghostLook, 0, 2},
     {"ghost_trail", 'b', &g_cfg.ghostTrail}, {"ghost_sec", 'f', &g_cfg.ghostSec, 1.f, 15.f}, {"ghost_label", 'b', &g_cfg.ghostLabel}, {"ghost_accent", 'b', &g_cfg.ghostAccent}, COL3("ghost_col", g_cfg.ghostCol), {"ghost_alpha", 'f', &g_cfg.ghostAlpha, 0.15f, 1.f},
+    // playing together
+    {"net_access", 'i', &g_cfg.netAccess, 0, 2}, {"net_size", 'i', &g_cfg.netSize, 2, 4}, {"net_auto", 'b', &g_cfg.netAuto}, {"net_invites", 'b', &g_cfg.netInvites}, {"net_toasts", 'b', &g_cfg.netToasts},
+    {"net_doors", 'b', &g_cfg.netDoors}, {"net_items", 'b', &g_cfg.netItems}, {"net_puzzles", 'b', &g_cfg.netPuzzles}, {"net_foes", 'b', &g_cfg.netFoes}, {"net_escape", 'b', &g_cfg.netEscape},
+    {"net_hat", 'i', &g_cfg.netHat, 0, 4}, {"net_accent", 'b', &g_cfg.netAccent}, COL3("net_col", g_cfg.netCol), {"net_figure", 'i', &g_cfg.netFigure, 0, 2}, {"net_glow", 'f', &g_cfg.netGlow, 0.f, 1.f},
+    {"net_tag", 'b', &g_cfg.netTag}, {"net_tag_own", 'b', &g_cfg.netTagOwn}, {"net_tag_dist", 'b', &g_cfg.netTagDist}, {"net_tag_item", 'b', &g_cfg.netTagItem}, {"net_tag_state", 'b', &g_cfg.netTagState}, {"net_tag_scale", 'f', &g_cfg.netTagScale, 0.7f, 1.8f}, {"net_tag_far", 'f', &g_cfg.netTagFar, 5.f, 120.f},
+    {"net_arrow", 'b', &g_cfg.netArrow}, {"net_ping_time", 'f', &g_cfg.netPingTime, 3.f, 30.f}, {"net_ping_beam", 'b', &g_cfg.netPingBeam},
+    {"net_chat_on", 'b', &g_cfg.netChatOn}, {"net_chat_back", 'b', &g_cfg.netChatBack}, {"net_chat_pos", 'i', &g_cfg.netChatPos, 0, 3}, {"net_chat_rows", 'i', &g_cfg.netChatRows, 2, 12}, {"net_chat_time", 'f', &g_cfg.netChatTime, 3.f, 30.f}, {"net_chat_scale", 'f', &g_cfg.netChatScale, 0.7f, 1.8f}, {"net_chat_alpha", 'f', &g_cfg.netChatAlpha, 0.1f, 1.f},
     // warning at the edges, widgets, places
     {"dang_on", 'b', &g_cfg.dangOn}, {"dang_style", 'i', &g_cfg.dangStyle, 0, 2}, {"dang_dist", 'f', &g_cfg.dangDist, 4.f, 40.f}, {"dang_power", 'f', &g_cfg.dangPower, 0.1f, 1.f}, {"dang_pulse", 'b', &g_cfg.dangPulse}, {"dang_state", 'b', &g_cfg.dangState}, COL3("dang_col", g_cfg.dangCol),
 #define WIDGET(p, i, looks) {p "_on", 'b', &g_cfg.wid[i].on}, {p "_accent", 'b', &g_cfg.wid[i].accent}, {p "_back", 'b', &g_cfg.wid[i].back}, {p "_look", 'i', &g_cfg.wid[i].look, 0, looks - 1}, \
@@ -485,7 +481,7 @@ Entry g_entries[] = {
     BIND("freeze", BA_Freeze), BIND("fly", BA_Fly), BIND("noclip", BA_Noclip), BIND("speed", BA_Speed), BIND("fov", BA_Fov), BIND("time", BA_Time),
     BIND("full_bright", BA_FullBright), BIND("hitboxes", BA_Hitboxes), BIND("radar", BA_Radar), BIND("hud", BA_Hud), BIND("clean", BA_Clean), BIND("rewind", BA_Rewind), BIND("mark", BA_Mark), BIND("return", BA_Return),
     BIND("step_next", BA_StepNext), BIND("step_back", BA_StepBack), BIND("guide", BA_Guide), BIND("moment_save", BA_MomentSave), BIND("moment_load", BA_MomentLoad), BIND("crosshair", BA_Crosshair),
-    BIND("navi", BA_Navi), BIND("hide_way", BA_HideWay), BIND("helper", BA_Helper), BIND("foe_ways", BA_FoeWays), BIND("ghost", BA_Ghost), BIND("ghost_start", BA_GhostStart), BIND("widgets", BA_Widgets), BIND("timer", BA_Timer), BIND("native", BA_Native), BIND("night_stun", BA_NightStun), BIND("night_dash", BA_NightDash), BIND("night_leave", BA_NightLeave),
+    BIND("navi", BA_Navi), BIND("hide_way", BA_HideWay), BIND("helper", BA_Helper), BIND("foe_ways", BA_FoeWays), BIND("ghost", BA_Ghost), BIND("ghost_start", BA_GhostStart), BIND("widgets", BA_Widgets), BIND("timer", BA_Timer), BIND("native", BA_Native), BIND("net_chat", BA_NetChat), BIND("net_ping", BA_NetPing),
     BIND("slot1", BA_Slot1), BIND("slot2", BA_Slot2), BIND("slot3", BA_Slot3), BIND("slot4", BA_Slot4), BIND("slot5", BA_Slot5), BIND("slot6", BA_Slot6),
 #undef BIND
     {"bind_confirm", 'b', &g_cfg.bindConfirm},
@@ -1014,8 +1010,8 @@ static std::string SettingLabel(const std::string& key) {
         {"hud_on", "Информационная панель"}, {"radar_on", "Радар"}, {"accent", "Акцентный цвет"}};
     if (auto it = exact.find(key); it != exact.end()) return it->second;
     static const std::pair<const char*, const char*> prefix[] = {{"cui_", "Интерфейс"}, {"accent_", "Акцент"}, {"menu_", "Меню"}, {"wm_", "Водяной знак"},
-        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"nt_", "Долгие режимы"}, {"home_", "Главная"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
-        {"hm_", "Дома"}, {"moment_", "Моменты"}, {"caught_", "Тренировка"}, {"kit_", "Старт забега"}, {"slot", "Быстрые предметы"}, {"cross_", "Прицел"}, {"keys_", "Клавиши на экране"}, {"speed_", "Скорость на экране"},
+        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"home_", "Главная"}, {"net_", "Друзья"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
+        {"moment_", "Моменты"}, {"caught_", "Тренировка"}, {"kit_", "Старт забега"}, {"slot", "Быстрые предметы"}, {"cross_", "Прицел"}, {"keys_", "Клавиши на экране"}, {"speed_", "Скорость на экране"},
         {"nav_", "Навигатор"}, {"foe_", "Планы врагов"}, {"foes_", "Карточки врагов"}, {"hide_", "Укрытия"}, {"esc_", "Побег"}, {"ghost_", "Призрак"}, {"dang_", "Тревога по краям"}, {"cmp_", "Компас"}, {"map_", "Мини-карта"}, {"wd_", "Виджеты"}, {"tm_", "Таймер забега"}};
     // widgets: "w_<which>_<what>", places of the older blocks: "pl_<which>_x"
     static const std::pair<const char*, const char*> blocks[] = {{"w_compass_", "Компас"}, {"w_map_", "Мини-карта"}, {"w_foes_", "Карточки врагов"}, {"w_escape_", "Панель побега"}, {"w_turn_", "Подсказка пути"}, {"w_use_", "Предмет в руках"},
@@ -1043,8 +1039,8 @@ static std::string SettingLabel(const std::string& key) {
         {"menu_switch", "вид переключателей"}, {"menu_slider", "вид ползунков"}, {"accent_rainbow", "радуга"}, {"accent_rainbow_speed", "скорость радуги"},
         {"blur_on", "включён"}, {"blur_power", "сила"}, {"blur_tint", "плотность стекла"}, {"blur_sat", "насыщенность"}, {"blur_menu", "окно ZenClient"}, {"blur_cui", "меню игры"},
         {"blur_toast", "уведомления"}, {"blur_hud", "водяной знак, панель и радар"}, {"blur_back", "игра за меню"},
-        {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"world_log", "вести карту и журнал"}, {"rewind_speed", "скорость"}, {"rewind_foes", "вместе с врагами"}, {"auto_on", "включена"}, {"auto_rules", "правила"}, {"auto_slow", "замедление"}, {"sense_on", "включено"}, {"sense_dist", "дальность"}, {"pvp_mode", "выбранный режим"}, {"nt_mode", "выбранный режим"}, {"home_art", "картинки режимов"}, {"home_quick", "быстрые функции"}, {"home_tabs", "разделы"}, {"home_info", "что сейчас выбрано"}, {"home_first", "что выше"}, {"home_hide", "скрытые функции"}, {"pvp_map", "карта"}, {"nt_map", "карта"}, {"hm_map", "карта"}, {"hm_size", "размер дома"}, {"hm_look", "оформление"}, {"hm_seed", "номер дома"}, {"hm_fresh", "каждый раз новый дом"}, {"hm_diff", "сложность"}, {"hm_granny", "Гренни"}, {"hm_grandpa", "Дед"}, {"hm_days", "дней"}, {"hm_door", "главная дверь"}, {"hm_car", "машина"}, {"hm_lair", "логово паучихи"}, {"hm_deep", "вещи в логове"}, {"hm_spread", "как разложены вещи"}, {"hm_extra", "лишние вещи"}, {"hm_bow", "арбалет"}, {"hm_spray", "перцовый баллончик"}, {"hm_marks", "выходы на плане"}, {"hm_tags", "подписи выходов"}, {"hm_count", "счётчик вещей"}, {"nt_lives", "жизни"}, {"nt_size", "размер дома"}, {"nt_length", "длина ночи"}, {"nt_curses", "проклятия"}, {"nt_bright", "яркость ламп"}, {"nt_ambient", "общий свет"}, {"nt_flicker", "мигание ламп"}, {"nt_lantern", "фонарь"}, {"nt_lantern_k", "яркость фонаря"},
-        {"nt_hud", "карточка ночи"}, {"nt_hud_accent", "цветом акцента"}, {"nt_marks", "метки вещей"}, {"nt_note", "крупные сообщения"}, {"nt_hud_pos", "угол карточки"}, {"nt_hud_scale", "размер карточки"}, {"nt_hud_alpha", "плотность карточки"}, {"nt_hud_round", "скругление"}, {"nt_mini", "план дома"}, {"nt_mini_turn", "план поворачивается"}, {"nt_mini_foes", "враги на плане"}, {"nt_mini_pos", "угол плана"}, {"nt_mini_size", "размер плана"}, {"nt_mini_alpha", "плотность плана"}, {"nt_lamp", "цвет ламп"}, {"nt_col", "цвет"}, {"pvp_best_wave", "рекорд волн"}, {"pvp_best_kills", "рекорд на время"}, {"pvp_best_time", "рекорд выживания"}, {"pvp_level", "уровень врагов"}, {"pvp_rounds", "побед до конца"}, {"pvp_hp_mine", "ваше здоровье"},
+        {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"world_log", "вести карту и журнал"}, {"rewind_speed", "скорость"}, {"rewind_foes", "вместе с врагами"}, {"auto_on", "включена"}, {"auto_rules", "правила"}, {"auto_slow", "замедление"}, {"sense_on", "включено"}, {"sense_dist", "дальность"}, {"pvp_mode", "выбранный режим"}, {"home_quick", "быстрые функции"}, {"home_tabs", "разделы"}, {"home_info", "что сейчас выбрано"}, {"home_first", "что выше"}, {"home_hide", "скрытые функции"}, 
+        {"pvp_best_wave", "рекорд волн"}, {"pvp_best_kills", "рекорд на время"}, {"pvp_best_time", "рекорд выживания"}, {"pvp_level", "уровень врагов"}, {"pvp_rounds", "побед до конца"}, {"pvp_hp_mine", "ваше здоровье"},
         {"pvp_hp_his", "здоровье врагов"}, {"pvp_dmg_mine", "ваш урон"}, {"pvp_dmg_his", "урон деда"}, {"pvp_respawn", "возвращение врагов"}, {"pvp_hunt", "враги ищут вас"},
         {"pvp_grab", "захват вблизи"}, {"pvp_heal", "лечение за убийство"}, {"pvp_fx", "эффекты попаданий"}, {"wm_pos", "место"}, {"wm_style", "стиль"}, {"wm_name", "название"}, {"wm_fps", "FPS"}, {"wm_time", "время"}, {"wm_coins", "монеты"},
         {"wm_status", "статус"}, {"wm_dot", "индикатор"}, {"wm_day", "день"}, {"wm_text", "текст"}, {"wm_scale", "размер"}, {"wm_alpha", "непрозрачность"},
@@ -1091,6 +1087,9 @@ static std::string SettingLabel(const std::string& key) {
         {"dang_on", "включена"}, {"dang_style", "вид"}, {"dang_dist", "с какого расстояния"}, {"dang_power", "сила"}, {"dang_pulse", "пульс"}, {"dang_state", "цвет по поведению врага"}, {"dang_col", "цвет"},
         {"cmp_w", "ширина"}, {"cmp_view", "угол обзора"}, {"cmp_foes", "враги"}, {"cmp_items", "предметы"}, {"cmp_marks", "метки"}, {"cmp_hide", "укрытия"}, {"cmp_goal", "цель"}, {"map_size", "размер"}, {"map_range", "радиус обзора"}, {"map_turn", "поворачивать за взглядом"}, {"map_items", "предметы"}, {"map_foes", "враги"},
         {"hud_snap", "прилипание при расстановке"},
+        {"net_access", "кто может войти"}, {"net_size", "сколько игроков"}, {"net_auto", "сразу входить в забег"}, {"net_invites", "сообщать о приглашениях"}, {"net_toasts", "сообщать о событиях"}, {"net_doors", "общие двери"}, {"net_items", "общие предметы"}, {"net_puzzles", "общие замки"}, {"net_foes", "общие враги"}, {"net_escape", "побег на всех"},
+        {"net_hat", "головной убор"}, {"net_accent", "цветом акцента"}, {"net_col", "ваш цвет"}, {"net_figure", "вид фигуры"}, {"net_glow", "свечение фигуры"}, {"net_tag", "имя над головой"}, {"net_tag_own", "имя цветом игрока"}, {"net_tag_dist", "расстояние"}, {"net_tag_item", "предмет в руках"}, {"net_tag_state", "состояние"}, {"net_tag_scale", "размер имени"}, {"net_tag_far", "имя видно с"},
+        {"net_arrow", "стрелки у края"}, {"net_ping_time", "время метки"}, {"net_ping_beam", "столб метки"}, {"net_chat_on", "чат поверх игры"}, {"net_chat_back", "подложка чата"}, {"net_chat_pos", "место чата"}, {"net_chat_rows", "строк чата"}, {"net_chat_time", "время сообщений"}, {"net_chat_scale", "размер чата"}, {"net_chat_alpha", "плотность чата"},
         {"cui_top_pad", "отступ сверху"}, {"cui_header_gap", "отступ под шапкой"}, {"cui_text_pad", "отступ текста"},
     };
     static const std::map<std::string, const char*> colours = {   // own colours of the custom menu

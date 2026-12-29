@@ -14,7 +14,7 @@ int ButtonOfKey(const std::string& key) { return key.rfind("btn", 0) == 0 ? atoi
 
 // Actions a button can do: everything that has a key, except those that need the key held or are this menu itself.
 const std::vector<int>& ButtonBinds() {
-    static const std::vector<int> v = [] { std::vector<int> o; for (int i = 0; i < BA_Count; ++i) if (i != BA_Rewind && (i < BA_NightStun || i > BA_NightLeave)) o.push_back(i); return o; }();
+    static const std::vector<int> v = [] { std::vector<int> o; for (int i = 0; i < BA_Count; ++i) if (i != BA_Rewind) o.push_back(i); return o; }();
     return v;
 }
 int BindOfKey(const std::string& key) { for (int i : ButtonBinds()) if (key == kBinds[i].key) return i; return -1; }
@@ -23,7 +23,7 @@ std::string ButtonDefaultName(const CuiButton& b) {
     switch (b.act) {
     case CA_Tab: return TabTitle(std::clamp(b.arg, 0, TabTotal() - 1));
     case CA_Bind: { int i = BindOfKey(b.text); return i < 0 ? "Выберите действие" : kBinds[i].name; }
-    case CA_Mode: return kGameModes[std::clamp(b.arg, 0, GM_Count - 1)].name;
+    case CA_Mode: return b.arg >= 0 && b.arg < GM_Count ? kGameModes[b.arg].name : "Режима больше нет";
     case CA_Config: return b.text.empty() ? "Выберите конфиг" : b.text;
     case CA_Line: return "Линия";
     default: return "Надпись";
@@ -41,7 +41,7 @@ void RunButton(int id) {
     switch (b.act) {
     case CA_Tab: g_cfg.tab = std::clamp(b.arg, 0, TabTotal() - 1); UiSetMenuOpen(true); break;
     case CA_Bind: if (int i = BindOfKey(b.text); i >= 0) RunBind(i, 0); else Toast("У этой кнопки не выбрано действие", TK_Warning); break;
-    case CA_Mode: { const int m = std::clamp(b.arg, 0, GM_Count - 1); if (LongMode(m)) g_cfg.ntMode = m - GM_Curse; else if (m < GM_Curse) g_cfg.pvpMode = m; ConfigMarkDirty(); ActionPvp(true, m); break; }
+    case CA_Mode: if (b.arg < 0 || b.arg >= GM_Count) Toast("Этого режима больше нет: выберите для кнопки другой", TK_Warning); else { g_cfg.pvpMode = b.arg; ConfigMarkDirty(); ActionPvp(true, b.arg); } break;
     case CA_Config: {
         std::string err;
         if (b.text.empty()) Toast("У этой кнопки не выбран конфиг", TK_Warning, TC_Configs);

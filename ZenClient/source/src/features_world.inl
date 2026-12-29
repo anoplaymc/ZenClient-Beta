@@ -15,8 +15,6 @@ float mapT = 0, itemT = 0, saveT = 0, statusT = 0, still = 0, rewindLeft = 0, re
 P3 me, stillAt;
 float half = 1.f;                       // from the soles to the point the game moves
 unsigned long long tick = 0;
-bool away = false;                      // in a house of its own: the map of the level is not drawn over with it
-int floorRev = 0;                       // the place has changed: the navigator forgets the floor
 std::vector<world::Foe> foes;
 std::vector<world::Seen> seenFoes, seenItems;
 world::Senses senses;
@@ -72,7 +70,6 @@ void Rewind(float sec) {
 }
 bool SaveMark(std::string name) {
     if (!Allowed()) return false;
-    if (away) { Toast("Метки ставятся только в доме Гренни", TK_Warning, TC_Game); return false; }
     if (map.marks.size() >= 30) { Toast("Меток уже 30: удалите лишние во вкладке «Карта»", TK_Warning, TC_Game); return false; }
     if (name.empty()) for (int i = 1;; ++i) { name = "Метка " + std::to_string(i); if (std::none_of(map.marks.begin(), map.marks.end(), [&](auto& m) { return m.name == name; })) break; }
     map.marks.push_back({name, me});
@@ -81,7 +78,6 @@ bool SaveMark(std::string name) {
     return true;
 }
 void GoMark(int i) {
-    if (away) { Toast("Метки относятся к дому Гренни, а вы на другой карте", TK_Warning, TC_Game); return; }
     if (map.marks.empty()) { Toast("Меток нет: сначала поставьте одну", TK_Warning, TC_Game); return; }
     if (i < 0) i = (int)map.marks.size() - 1;
     if (i < (int)map.marks.size() && Go(map.marks[i].p)) Toast("Вы здесь: " + map.marks[i].name, TK_Success, TC_Game);
@@ -222,7 +218,7 @@ void Tick(float) {
     if ((mapT -= dt) <= 0) {
         mapT = 0.1f;
         bool fresh = false;
-        if (g_cfg.worldLog && !paused && !away && rewindLeft <= 0) {
+        if (g_cfg.worldLog && !paused && rewindLeft <= 0) {
             if (ctl) fresh |= map.Add(me, true);
             for (auto& f : foes) fresh |= map.Add(f.p, false);
         }

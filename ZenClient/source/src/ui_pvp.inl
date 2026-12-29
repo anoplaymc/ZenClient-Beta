@@ -27,7 +27,6 @@ void DrawPvp(ImDrawList* dl, ImVec2 disp) {
     if (s.hits > hits) hitT = 1.f;
     hits = s.hits; hurts = s.hurts;
     hurtT = std::max(0.f, hurtT - g_dt * 1.6f); hitT = std::max(0.f, hitT - g_dt * 3.5f);
-    if (LongMode(s.mode) || s.mode == GM_House) { vis = endT = 0.f; return; }          // ui_nights.inl
     vis = Approach(vis, s.fight && !pause && !g_cfg.cleanScreen ? 1.f : 0.f, 10.f);
     endT = Approach(endT, s.fight && s.over ? 1.f : 0.f, 7.f);
     if (vis <= 0.002f) return;

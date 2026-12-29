@@ -17,7 +17,7 @@ std::vector<uint32_t> labels;                          // what of the game's tim
 void Cheat() { if (watch.on && !watch.done) watch.dirty = true; }
 
 void (*o_Escape[4])(Il2CppObject*, const MethodInfo*) = {};
-template <int E> void hk_Escape(Il2CppObject* self, const MethodInfo* mi) { exitBy = E; o_Escape[E](self, mi); }
+template <int E> void hk_Escape(Il2CppObject* self, const MethodInfo* mi) { exitBy = E; o_Escape[E](self, mi); co::Escaped(E); }
 
 void Resolve() {
     tried = true;

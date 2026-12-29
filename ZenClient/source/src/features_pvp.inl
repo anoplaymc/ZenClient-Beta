@@ -9,29 +9,12 @@
 //  * PlayerStatus.NormalDeath (called by Grandpa's shot) and EnemyController.GrannyDeathS / GrandpaDeathS (called by
 //    the player's shot) take health first and run the original death only at zero. Respawns are the game's own as
 //    well: a new day for the player, EnemyController.SpawnGranny / SpawnGrandpa for the enemies.
-namespace nt {                          // the long modes and the houses of their own: features_nights.inl
-int Level();
-bool Plays(int foe);
-void NewLevel();
-void Tick(Il2CppObject* status, Il2CppObject* ec, Il2CppObject* pick, float dt, bool dead, bool wasDead);
-void Arena(Il2CppObject* ec, float dt, bool dead);
-void AiStarted(int foe, Il2CppObject* ai);
-void Quit();
-}
-namespace hm {                          // the ordinary game in a house of its own: features_homes.inl
-void Tick(Il2CppObject* status, Il2CppObject* ec, Il2CppObject* days, float dt, bool dead);
-void NewLevel();
-void Quit();
-}
 namespace pvp {
 enum Phase { PH_Off, PH_Loading, PH_Run };
 int phase = PH_Off;
 int mode = GM_Duel;                     // the one being played; g_cfg.pvpMode is the one chosen in the menu
 bool On() { return phase != PH_Off; }
 const GameModeDef& Def() { return kGameModes[mode]; }
-bool Long() { return LongMode(mode); }
-bool Home() { return mode == GM_House; }                 // the rules of the game itself, only the house is another one
-bool Arcade() { return On() && !Home(); }
 bool Foggy() { return On() && mode == GM_Fog; }
 
 // ---- game side
@@ -87,14 +70,10 @@ Il2CppObject* Ref(Il2CppObject* o, int off) { Il2CppObject* r = o && off >= 0 ? 
 
 // ---------------------------------------------------------------- rules
 bool Plays(int f) {     // does this enemy take part right now?
-    if (Long()) return nt::Plays(f);
-    if (Home()) return f == F_Granny ? g_cfg.hmGranny : g_cfg.hmGrandpa > 0;
     if (f == F_Grandpa) return true;
     return Def().granny && (mode != GM_Waves || wave >= kGrannyWave);
 }
 int Level() {
-    if (Long()) return nt::Level();
-    if (Home()) return std::clamp(g_cfg.hmDiff, 0, 5);
     int l = g_cfg.pvpLevel;
     if (mode == GM_Waves) l += (wave - 1) / 2;
     if (mode == GM_Survive) l += (int)(gameClock / 60.f);
@@ -110,7 +89,8 @@ const Pref kPrefs[] = {{"Grandpa", 2}, {"Granny", 0}, {"GrannyWP", 0}, {"Diff", 
 // The main menu reads its settings before the next Tick can end the mode: it must see the real ones.
 bool LevelLeft() { return levelScene >= 0 && U::ActiveSceneIndex() != levelScene; }
 bool Forced(Il2CppString* k, int& v) {
-    if (phase == PH_Off || !k || LevelLeft()) return false;
+    if (phase == PH_Off) return co::Forced(k, v);
+    if (!k || LevelLeft()) return false;
     for (auto& p : kPrefs) {
         int n = (int)strlen(p.key);
         if (k->length != n) continue;
@@ -118,11 +98,6 @@ bool Forced(Il2CppString* k, int& v) {
         for (int i = 0; same && i < n; ++i) same = k->chars[i] == (char16_t)p.key[i];
         if (!same) continue;
         v = p.value;
-        if (Home()) {
-            if (!strcmp(p.key, "Dark")) return false;
-            if (!strcmp(p.key, "Diff")) v = Level(); else if (!strcmp(p.key, "Granny")) v = g_cfg.hmGranny; else if (!strcmp(p.key, "Grandpa")) v = g_cfg.hmGrandpa;
-            return true;
-        }
         // The house is loaded on Normal; speed, reaction and sight of the enemies come from the chosen level.
         if (aiRead && !strcmp(p.key, "Diff")) v = Level();
         if (!strcmp(p.key, "Granny")) v = Def().granny;
@@ -191,6 +166,7 @@ void Shot(int i, Il2CppObject* self, const MethodInfo* mi) {
         f.hp = 0;
     }
     o_DeathS[i](self, mi);
+    if (phase == PH_Off) co::Called(i, self);
 }
 template <int I> void hk_DeathS(Il2CppObject* self, const MethodInfo* mi) { Shot(I, self, mi); }
 // In the normal game Grandpa goes to bed at some waypoints; here he just stands for a moment.
@@ -207,7 +183,6 @@ template <int I> void hk_AiStart(Il2CppObject* self, const MethodInfo* mi) {
     if (!On()) return;
     if (f.lvl < 0) f.ownReach = il2::At<float>(self, f.reach);      // not after the reach was changed below
     f.lvl = Level();
-    nt::AiStarted(I, self);
 }
 template <int I> void hk_EyesUpdate(Il2CppObject* self, const MethodInfo* mi) { aiRead = On(); o_EyesUpdate[I](self, mi); aiRead = false; }
 
@@ -246,7 +221,6 @@ void Off(const char* why) {
     phase = PH_Off;
     il2::GcFree(statusH); il2::GcFree(oldH); statusH = oldH = 0;
     for (Foe& f : foes) { il2::GcFree(f.aiH); f.aiH = 0; }
-    nt::Quit(); hm::Quit();
     LOG("pvp: off (%s)", why);
     Publish();
 }
@@ -440,14 +414,14 @@ void Tick(float dt) {
         st = (Il2CppObject*)a->items[0];
         statusH = il2::GcNew(st);
         levelScene = U::ActiveSceneIndex();
-        Reset(); nt::NewLevel(); hm::NewLevel();
+        Reset();
         // the morning of the new level can be over before this tick
         Il2CppObject* d = il2::GcGet(startedH);
         dayReady = giveNow = d && d == Ref(st, O.psDays);
         LOG("pvp: level ready (day started %d)", dayReady);
     }
     msgT = std::max(0.f, msgT - dt);
-    if (dayReady && !greeted) { greeted = true; if (!Long() && !Home()) Say(mode == GM_Waves ? "Волна 1" : mode == GM_Survive ? "Бегите!" : "К бою!"); }
+    if (dayReady && !greeted) { greeted = true; Say(mode == GM_Waves ? "Волна 1" : mode == GM_Survive ? "Бегите!" : "К бою!"); }
     Il2CppObject *ec = Ref(st, O.psEC), *pick = Ref(st, O.psPick), *days = Ref(st, O.psDays);
     bool dead = il2::At<bool>(st, off_killed) || il2::At<bool>(st, O.psJump);
     hidden = false;
@@ -455,16 +429,13 @@ void Tick(float dt) {
     if (Helped()) cheated |= !over;
     if (dead && !wasDead) {
         hp = 0; dayReady = false;
-        if (!over && !Long() && !Home()) {
+        if (!over) {
             ++his;
             if (Def().rounds ? his >= g_cfg.pvpRounds : mode == GM_Survive || (mode == GM_Waves && --lives <= 0)) Finish(false);
             else Say(mode == GM_Waves ? "Осталось жизней: " + std::to_string(lives) : Def().rounds ? "Раунд проигран" : "Вы убиты");
         }
     }
-    if (Long()) nt::Tick(st, ec, pick, dt, dead, wasDead);
-    else if (Home()) hm::Tick(st, ec, days, dt, dead);
-    else if (g_cfg.pvpMap != 0 && ec) nt::Arena(ec, dt, dead);
-    if (!dead && wasDead && !Long() && !Home()) {     // a new day: both sides are whole again
+    if (!dead && wasDead) {     // a new day: both sides are whole again
         hp = g_cfg.pvpHpMine;
         for (Foe& f : foes) {
             f.doneWave = 0;
@@ -472,15 +443,14 @@ void Tick(float dt) {
         }
     }
     wasDead = dead;
-    if (Home()) { keyWas[0] = Key(VK_RETURN); keyWas[1] = Key(VK_BACK); Publish(); return; }     // the rest is the game itself
     if (days && off_curDay >= 0 && dead) il2::At<float>(days, off_curDay) = 1.f;     // there is no last day here
-    if (dt > 0 && !over && greeted && !Long() && (mode == GM_Survive ? dayReady && !dead && !hidden : true)) {
+    if (dt > 0 && !over && greeted && (mode == GM_Survive ? dayReady && !dead && !hidden : true)) {
         int minute = (int)(gameClock / 60.f);
         gameClock += dt;
         if (mode == GM_Time && gameClock >= kTimeAttack) Finish(true);
         if (mode == GM_Survive && (int)(gameClock / 60.f) > minute && Level() > std::clamp(g_cfg.pvpLevel + minute, 0, 5)) Say("Враги ускорились");
     }
-    if (dt > 0 && ec && !Long()) {
+    if (dt > 0 && ec) {
         for (int i = 0; i < 2; ++i) if (i == F_Grandpa || Def().granny) Enemy(ec, i, dt, dead);
         if (mode == GM_Waves && !over && !dead) NextWave(ec);
     }
