@@ -138,6 +138,8 @@ struct Config {
     int menuAnim = 0;              // 0 rise, 1 slide, 2 fade, 3 none
     int menuKey = 0;               // index into kMenuKeys (ui.cpp)
     bool menuStatus = true;        // game state in the sidebar
+    int menuLogo = 0;              // the logo in the heading: 0 colours of the picture, 1 accent, 2 the old badge
+    float menuLogoGlow = 1.f;
     int menuStyle = 2;             // 2 tabs on top, 3 side panel (0 was the window, gone in 3.0.5; 1 the list, gone in 3.0.2)
     int menuDecor = 0;             // 0 none, 1 New Year, 2 Halloween, 3 sakura, 4 matrix, 5 space
     float menuDecorK = 1.f;        // how much of it

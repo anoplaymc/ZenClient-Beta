@@ -58,8 +58,8 @@ void DiscordRows() {
     float y = p.y + pad;
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), A(RGBA(35, 36, 41)), CardR(1));
     dl->AddRect(p, ImVec2(p.x + w, p.y + h), A(Edge()), CardR(1));
-    dl->AddRectFilled(ImVec2(p.x + pad, y), ImVec2(p.x + pad + pic, y + pic), A(Accent(0.22f)), 10 * S);
-    { const ImVec2 z = TextSize(F_Big, "Z"); Text(dl, F_Big, ImVec2(p.x + pad + (pic - z.x) * 0.5f, y + (pic - z.y) * 0.5f), Accent(), "Z"); }
+    dl->AddRectFilled(ImVec2(p.x + pad, y), ImVec2(p.x + pad + pic, y + pic), A(kLogoDark), 10 * S);
+    DrawLogo(dl, ImVec2(p.x + pad + pic * 0.5f, y + pic * 0.5f), pic * 0.3125f, kLogoGreen, g_alpha);      // the picture of the application
     y -= 4 * S;
     Text(dl, F_Semi, ImVec2(tx, y), C_TEXT, "ZenClient"); y += 20 * S;
     for (const std::string* s : {&l.details, &l.state}) if (s->size() > 1) { TextFit(dl, F_Small, ImVec2(tx, y), RGBA(200, 203, 210), *s, tw); y += 17 * S; }

@@ -69,7 +69,7 @@ void ActionUiPress(const UiElem&, int, float) { ++g_presses; }
 struct Image { int w = 0, h = 0; std::vector<uint32_t> px; };
 static float g_w = 1920, g_h = 1080;
 #ifndef ZEN_BASE
-static bool g_testBlur = false, g_scene = false;     // blur at work; a picture with details behind the interface
+static bool g_testBlur = false, g_scene = false, g_logoTest = false;     // blur at work; a picture with details behind the interface
 static DXGI_FORMAT g_testFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
 static int g_testMs = 1;
 static bool g_stateKept = true;
@@ -89,6 +89,9 @@ static void Frame(int n = 1, Image* out = nullptr) {
         PictureDevice(g_dev);
 #endif
         UiFrame(1 / 60.f);
+#ifndef ZEN_BASE
+        if (g_logoTest) { ImDrawList* fg = ImGui::GetForegroundDrawList(); fg->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(12, 16, 19, 255)); DrawLogo(fg, ImVec2(512, 512), 320, kLogoGreen, 1.f); }
+#endif
         ImGui::Render();
     }
     if (!out) return;
@@ -800,6 +803,7 @@ static void Clicks() {
     Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(4); g_themeSub = 2; Frame(5);               // no list and no window any more: 2 and 3
     CHECK(Config().menuStyle == 2); Seg("mstyle", 1); CHECK(g_cfg.menuStyle == 3); Row("mgc"); CHECK(!g_cfg.menuGroupCaps); Seg("mstyle", 0); CHECK(g_cfg.menuStyle == 2);
     for (int i = 0; i < 3; ++i) { Seg("mtl", i); CHECK(g_cfg.menuTabLook == i); }
+    for (int i = 2; i >= 0; --i) { Seg("mlogo", i); CHECK(g_cfg.menuLogo == i); }
     Seg("mrows", 1); CHECK(g_cfg.menuRows == 1); Seg("mrows", 0); CHECK(g_cfg.menuRows == 0);
     // ---- the tabs are big enough and their names are whole, whatever the window is
     for (float wide : {640.f, 800.f, 1300.f}) for (int g = 0; g < kGroupCount; ++g) {
@@ -1249,6 +1253,10 @@ static void ShotsNet(const std::string& dir) {
     g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h); v.erase(v.begin() + 4); SavePng(Grid(v, 2), dir + "\\party.png"); v.clear();
     // Discord in the tab "Клиент"
     { UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); FakeNet(2); g_w = 860; g_h = 1000; UiOnResize(g_w, g_h); g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuH = 980; g_cfg.discordText = "Ищу напарника"; g_cfg.tab = 5; UiSetMenuOpen(true); shot(120); SavePng(v.back(), dir + "\\discord.png"); v.clear(); UiSetMenuOpen(false); }
+    // the logo: the three kinds, the side panel, New Year, a small menu; big beside the picture
+    for (int k = 0; k < 6; ++k) { UiSetMenuOpen(false); Frame(40); Fresh(); FakeMenu(); g_w = 860; g_h = 560; UiOnResize(g_w, g_h); g_menuPos = ImVec2(-1, -1); g_cfg.watermark = false; g_cfg.menuLogo = k < 3 ? k : 0; if (k == 1) { g_cfg.accent[0] = 0.55f; g_cfg.accent[1] = 0.35f; g_cfg.accent[2] = 1; } if (k == 3 || k == 4) g_cfg.menuDecor = 1; if (k == 4) g_cfg.menuStyle = 3; if (k == 5) g_cfg.menuScale = 0.7f; UiOnResize(g_w, g_h); g_cfg.tab = kTabHome; UiSetMenuOpen(true); shot(120); }
+    SavePng(Grid(v, 2), dir + "\\logo.png"); v.clear(); UiSetMenuOpen(false); Frame(40); Fresh(); g_w = 1024; g_h = 1024; UiOnResize(g_w, g_h); g_cfg.watermark = false;
+    g_logoTest = true; shot(3); SavePng(v.back(), dir + "\\logo_big.png"); v.clear(); g_logoTest = false; g_w = 1920; g_h = 1080; UiOnResize(g_w, g_h);
     // the strip: folded without a room and in a room, half open, open, without a room, no Steam, a small screen, on the left
     for (int k = 0; k < 8; ++k) {
         Frame(40); Fresh(); g_w = k == 6 ? 1280 : 1920; g_h = k == 6 ? 720 : 1080; UiOnResize(g_w, g_h); FakeMenu(); CuiPreset(0); g_cfg.customUi = true; g_cfg.partyStyle = 1; FakeNet(k == 0 || k == 4 ? 1 : k == 5 ? 0 : 2); if (k == 7) g_cfg.partySide = 2;

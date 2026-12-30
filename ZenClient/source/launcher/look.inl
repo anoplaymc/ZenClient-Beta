@@ -37,6 +37,8 @@ struct Look {
     bool left = false;              // start button and channels on the left
     bool news = true, pills = true, motion = true;
     bool pillVer = true, pillChan = true, pillSys = true, pillTime = false, tagShow = true;
+    int logo = 0;                   // in place of the letter Z: 0 colours of the picture, 1 accent, 2 a plain letter
+    float logoGlow = 1.f;
     int head = 0, titleFx = 0;      // left, middle, right; plain, gradient, rainbow, glow
     float titleSize = 1.f;
     bool ownText = false;
@@ -70,7 +72,9 @@ const LookKey kLook[] = {
     {"button_center", 'b', &g_look.btnCenter, 0, 1}, {"button_pulse", 'b', &g_look.btnPulse, 0, 1}, {"button_shine", 'b', &g_look.btnShine, 0, 1}, {"button_sub", 'b', &g_look.btnSub, 0, 1}, {"button_own2", 'b', &g_look.ownBtn2, 0, 1}, {"button_color2", 'c', g_look.btn2, 0, 1}, {"icon", 'i', &g_look.icon, 0, 4},
     {"pill_version", 'b', &g_look.pillVer, 0, 1}, {"pill_channel", 'b', &g_look.pillChan, 0, 1}, {"pill_system", 'b', &g_look.pillSys, 0, 1}, {"pill_time", 'b', &g_look.pillTime, 0, 1}, {"tag_show", 'b', &g_look.tagShow, 0, 1},
     {"head", 'i', &g_look.head, 0, 2}, {"title_fx", 'i', &g_look.titleFx, 0, 3}, {"title_size", 'f', &g_look.titleSize, 0.6f, 1.2f}, {"own_text", 'b', &g_look.ownText, 0, 1}, {"text_color", 'c', g_look.text, 0, 1},
-    {"font", 'i', &g_look.font, 0, 7}, {"intro", 'i', &g_look.intro, 0, 2}, {"window_w", 'f', &g_look.winW, 860, 1280}, {"window_h", 'f', &g_look.winH, 500, 760}, {"sub", 's', &g_look.sub, 0, 120}, {"note", 's', &g_look.note, 0, 380}};
+    {"font", 'i', &g_look.font, 0, 7}, {"intro", 'i', &g_look.intro, 0, 2}, {"window_w", 'f', &g_look.winW, 860, 1280}, {"window_h", 'f', &g_look.winH, 500, 760}, {"sub", 's', &g_look.sub, 0, 120}, {"note", 's', &g_look.note, 0, 380},
+    // since 3.2.2
+    {"logo", 'i', &g_look.logo, 0, 2}, {"logo_glow", 'f', &g_look.logoGlow, 0, 2}};
 
 struct FontDef { const char *name, *body, *semi, *bold; };      // files of Windows; Inter comes with the client
 const FontDef kFonts[] = {{"Inter", "", "", ""}, {"Segoe UI", "segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"}, {"Trebuchet", "trebuc.ttf", "trebucbd.ttf", "trebucbd.ttf"}, {"Verdana", "verdana.ttf", "verdanab.ttf", "verdanab.ttf"},
@@ -521,7 +525,7 @@ Look Fresh() {
     Look d;
     const Look& o = g_look;
     d.image = o.image; d.zoom = o.zoom; d.imgX = o.imgX; d.imgY = o.imgY; d.left = o.left; d.news = o.news; d.pills = o.pills; d.pillVer = o.pillVer; d.pillChan = o.pillChan; d.pillSys = o.pillSys; d.pillTime = o.pillTime; d.tagShow = o.tagShow;
-    d.tag = o.tag; d.title1 = o.title1; d.title2 = o.title2; d.play = o.play; d.sub = o.sub; d.note = o.note; d.head = o.head; d.titleSize = o.titleSize; d.font = o.font; d.intro = o.intro; d.winW = o.winW; d.winH = o.winH;
+    d.tag = o.tag; d.title1 = o.title1; d.title2 = o.title2; d.play = o.play; d.sub = o.sub; d.note = o.note; d.head = o.head; d.logo = o.logo; d.logoGlow = o.logoGlow; d.titleSize = o.titleSize; d.font = o.font; d.intro = o.intro; d.winW = o.winW; d.winH = o.winH;
     d.btnH = o.btnH; d.colW = o.colW; d.btnSub = o.btnSub; d.btnCenter = o.btnCenter; d.icon = o.icon; d.parallax = o.parallax;
     return d;
 }
@@ -744,6 +748,8 @@ void LookPanel(ImVec2 a, ImVec2 b) {
     case 5:
         TextRow("Название", &l.title1, 60);
         TextRow("Цветная часть", &l.title2, 60);
+        SegRow("Логотип вместо Z", &l.logo, {"Картинка", "Акцент", "Нет"});
+        if (l.logo != LL_Old) SliderRow("Свечение логотипа", &l.logoGlow, 0, 2, "%.0f%%", 100);
         SegRow("Эффект", &l.titleFx, {"Нет", "Градиент", "Радуга", "Сияние"});
         SliderRow("Размер", &l.titleSize, 0.6f, 1.2f, "%.0f%%", 100);
         SegRow("Место", &l.head, {"Слева", "Центр", "Справа"});

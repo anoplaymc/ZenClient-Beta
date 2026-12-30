@@ -9,6 +9,7 @@
 #include "discord.hpp"
 #include "blur.hpp"
 #include "picture.hpp"
+#include "logo.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_impl_dx11.h"
@@ -1403,13 +1404,25 @@ void DrawMenu(ImVec2 disp) {
         if (ImGui::IsMouseDown(0)) g_menuPos = ImVec2(ImGui::GetIO().MousePos.x - g_dragOff.x, ImGui::GetIO().MousePos.y - g_dragOff.y);
         else g_dragging = false;
     }
-    dl->AddRectFilled(lp, ImVec2(lp.x + 30 * S, lp.y + 30 * S), A(RGBA(6, 7, 9)), 9 * S);
-    dl->AddRect(lp, ImVec2(lp.x + 30 * S, lp.y + 30 * S), A(Accent(0.35f)), 9 * S);
-    float pulse = 0.5f + 0.5f * std::sin(g_time * 3.0f);
-    dl->AddCircleFilled(ImVec2(lp.x + 15 * S, lp.y + 15 * S), (5 + 3 * pulse) * S, A(RGBA(52, 211, 120, 0.2f)), 20);
-    dl->AddCircleFilled(ImVec2(lp.x + 15 * S, lp.y + 15 * S), 5 * S, A(RGBA(52, 211, 120)), 20);
-    Text(dl, F_Title, ImVec2(lp.x + 42 * S, lp.y - 1 * S), C_TEXT, "ZenClient");
-    Text(dl, F_Small, ImVec2(lp.x + 42 * S, lp.y + 21 * S), C_DIM, "Granny Legacy · v" ZEN_VERSION);
+    ImVec2 hat = lp;
+    if (g_cfg.menuLogo == LL_Old) {
+        dl->AddRectFilled(lp, ImVec2(lp.x + 30 * S, lp.y + 30 * S), A(RGBA(6, 7, 9)), 9 * S);
+        dl->AddRect(lp, ImVec2(lp.x + 30 * S, lp.y + 30 * S), A(Accent(0.35f)), 9 * S);
+        float pulse = 0.5f + 0.5f * std::sin(g_time * 3.0f);
+        dl->AddCircleFilled(ImVec2(lp.x + 15 * S, lp.y + 15 * S), (5 + 3 * pulse) * S, A(RGBA(52, 211, 120, 0.2f)), 20);
+        dl->AddCircleFilled(ImVec2(lp.x + 15 * S, lp.y + 15 * S), 5 * S, A(RGBA(52, 211, 120)), 20);
+        Text(dl, F_Title, ImVec2(lp.x + 42 * S, lp.y - 1 * S), C_TEXT, "ZenClient");
+        Text(dl, F_Small, ImVec2(lp.x + 42 * S, lp.y + 21 * S), C_DIM, "Granny Legacy · v" ZEN_VERSION);
+    } else {                                     // the logo is the first letter: (Z)enClient
+        const float fs = 25 * S, ty = lp.y - 3 * S;
+        float mid;
+        const float r = std::min(LogoFit(F_Big, fs, &mid), 17 * S), tx = lp.x + r * kLogoRing * 2 + 3 * S;
+        const ImVec2 c(lp.x + r * kLogoRing, ty + mid);
+        DrawLogo(dl, c, r, g_cfg.menuLogo == LL_Accent ? Accent() : kLogoGreen, g_alpha, g_cfg.menuLogoGlow);
+        dl->AddText(F_Big, fs, ImVec2(tx, ty), A(C_TEXT), "enClient");
+        Text(dl, F_Small, ImVec2(tx + 1 * S, lp.y + 25 * S), C_DIM, "Granny Legacy · v" ZEN_VERSION);
+        hat = ImVec2(c.x - r * 0.62f - 6 * S, c.y - r * 0.80f - 3 * S);
+    }
 
     // ---- tabs
     if (g_lastTab != g_cfg.tab) { if (g_lastTab >= 0) g_contentAnim = 0.f; g_lastTab = g_cfg.tab; }
@@ -1493,7 +1506,7 @@ void DrawMenu(ImVec2 disp) {
         dl->PathLineTo(ImVec2(ac.x + 6 * S, ac.y - 3 * S));
         dl->PathStroke(WithAlpha(Accent(), fadeT * e * 0.8f), 0, 2 * S);
     }
-    if (g_cfg.menuDecor) DecorFrame(dl, a, b, R, lp, style == 3);
+    if (g_cfg.menuDecor) DecorFrame(dl, a, b, R, hat, style == 3);
     if (barH > 0) PreviewBar(ImVec2(cx - 8 * S, b.y - barH - 12 * S), size.x - side - 36 * S, barH);
     ImGui::PopStyleVar();
     g_alpha = sa;

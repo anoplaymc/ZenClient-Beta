@@ -112,6 +112,9 @@ void ThemeWindow() {
     SliderRow("mh", "Высота окна", &c.menuH, 440.f, 950.f, "%.0f px");
     if (c.menuStyle == 3) SliderRow("ms", "Ширина боковой панели", &c.menuSide, 150.f, 300.f, "%.0f px");
     SliderRow("mr", "Скругление углов окна", &c.menuRadius, 0.f, 32.f, "%.0f px");
+    SectionLabel("ЛОГОТИП");
+    SegRow("mlogo", "Буква Z в названии", &c.menuLogo, {"Как на картинке", "Цвет акцента", "Старый значок"});
+    if (c.menuLogo != LL_Old) PctRow("mlogog", "Свечение логотипа", &c.menuLogoGlow, 0.f, 2.f);
     SectionLabel("КРАЯ И ФОН");
     PctRow("op", "Непрозрачность меню", &c.opacity, 0.6f, 1.f);
     if (Glass(c.blurMenu)) Note("Сейчас включён блюр: прозрачность окна задаёт «Плотность стекла» в разделе «Блюр».");

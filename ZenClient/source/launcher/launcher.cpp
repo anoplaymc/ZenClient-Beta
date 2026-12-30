@@ -5,6 +5,7 @@
 #include "update.hpp"
 #include "../src/version.hpp"
 #include "../src/blur.hpp"
+#include "../src/logo.hpp"
 #include <windows.h>
 #include <d3d11.h>
 #include <tlhelp32.h>
@@ -514,8 +515,15 @@ void DrawUi() {
     auto place = [&](float w) { return g_look.head == 0 ? lx : g_look.head == 1 ? (disp.x - w) * 0.5f : disp.x - M - w + slide; };
     if (g_look.tagShow) Tx(dl, F_Small, ImVec2(place(TS(F_Small, g_look.tag.c_str()).x), 84), Accent(), g_look.tag.c_str());
     {
-        const char *t1 = g_look.title1.c_str(), *t2 = g_look.title2.c_str();
-        const float w1 = TS(F_Huge, t1).x, all = w1 + TS(F_Huge, t2).x, k = std::min(g_look.titleSize, (disp.x - 2 * M) / std::max(1.f, all)), fs = F_Huge->FontSize * k, y = 102 + F_Huge->FontSize * (1 - k) * 0.6f, x = place(all * k) - 2;
+        const bool logo = g_look.logo != LL_Old && g_look.title1[0] == 'Z';          // the logo is the first letter: (Z)enClient
+        const char *t1 = g_look.title1.c_str() + logo, *t2 = g_look.title2.c_str();
+        const float lw = logo ? LogoFit(F_Huge, F_Huge->FontSize) * kLogoRing * 2 + 5 : 0.f;
+        const float w1 = TS(F_Huge, t1).x, all = w1 + TS(F_Huge, t2).x, k = std::min(g_look.titleSize, (disp.x - 2 * M) / std::max(1.f, all + lw)), fs = F_Huge->FontSize * k, y = 102 + (logo ? 5 : 0) + F_Huge->FontSize * (1 - k) * 0.6f, x0 = place((all + lw) * k), x = x0 + (logo ? lw * k : -2.f);
+        if (logo) {
+            float mid;
+            const float r = std::min(LogoFit(F_Huge, fs, &mid), 34.f);
+            DrawLogo(dl, ImVec2(x0 + (lw - 5) * k * 0.5f, y + mid), r, g_look.logo == LL_Accent ? Accent() : kLogoGreen, e, g_look.logoGlow);
+        }
         if (g_look.titleFx == 3) for (int i = 0; i < 12; ++i) {
             const float an = i * IM_PI / 6, d = i & 1 ? 2.f : 4.5f;
             const ImVec2 o(std::cos(an) * d, std::sin(an) * d);
