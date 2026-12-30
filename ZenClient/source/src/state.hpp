@@ -197,6 +197,7 @@ struct Config {
     float netPingTime = 8.f; bool netPingBeam = true;
     bool netDays = false;                  // the host's rule: the days of a shared run do not end
     // the window of the party beside the custom main menu; side: 0 by itself, 1 right, 2 left; align: 0 top, 1 middle, 2 bottom
+    int partyStyle = 0; float partyStripW = 72.f, partyStripSpeed = 14.f, partyStripStay = 0.2f; bool partyPin = false, partyStripPals = true;      // style: 0 a window, 1 a strip that opens under the mouse
     bool partyOn = true, partyPause = false, partyOpen = true, partyPics = true, partyRound = true, partyEdge = true, partyPing = true, partyFriends = true, partyChat = true; int partySide = 0, partyAlign = 0, partyRows = 5; float partyScale = 1.f, partyW = 340.f, partyAlpha = 0.9f, partyRadius = 16.f;
     bool netChatOn = true, netChatBack = true; int netChatPos = 0, netChatRows = 6; float netChatTime = 9.f, netChatScale = 1.f, netChatAlpha = 0.85f;      // pos: bit 0 at the top, bit 1 on the right
     // ---- map, rewind, rules, sense

@@ -12,10 +12,10 @@ int g_netPage = 0;                           // 0 the room, 1 the chat, 2 the lo
 char g_netCode[24] = "", g_netSay[340] = "", g_netFind[48] = "";
 bool g_chatOpen = false, g_chatFocus = false;      // the line over the game
 
-bool PartyWanted(); void PartyPage(); bool PartyChat();
+bool PartyWanted(); void PartyPage(); bool PartyChat(); bool PartyLists(); bool PartyLeft(); float PartyInset(bool left);      // beside the strip of the party the lines stand next to it, not under the buttons of the menu
 void NetRead() {
     const bool party = PartyWanted();
-    NetView& v = g_nt; std::lock_guard<std::mutex> lk(net::g_net.m); auto& s = net::g_net; s.wantFriends = party && g_cfg.partyOpen && g_cfg.partyFriends; v.size = s.size; v.meId = s.meId; v.endless = s.endless;
+    NetView& v = g_nt; std::lock_guard<std::mutex> lk(net::g_net.m); auto& s = net::g_net; s.wantFriends = party && PartyLists(); v.size = s.size; v.meId = s.meId; v.endless = s.endless;
     v.steam = s.steam; v.why = s.why; v.me = s.me; v.room = s.room; v.host = s.host; v.busy = s.busy; v.roomId = s.roomId; v.access = s.access; v.code = s.code; v.run = s.run; v.inRun = s.inRun; v.starting = s.starting; v.waits = s.waits; v.able = s.able;
     v.differs = s.differs; v.foes = s.foes; v.inviteRoom = s.inviteRoom; v.inviteFrom = s.inviteFrom; v.shared = s.shared; v.clock = s.clock; v.figures = s.figures; v.pings = s.pings;
     if (v.chatRev != s.chatRev) { v.chatRev = s.chatRev; v.chat = s.chat; }
@@ -115,7 +115,7 @@ void DrawChat(ImVec2 disp) {
     const Config& c = g_cfg;
     if (g_chatOpen && (g_open || !g_nt.room || !g_menuOpen)) { g_chatOpen = false; if (!g_open) g_menuOpen = false; }
     if (!g_nt.room || g_open || g_disclaimerOpen || (!g_chatOpen && (!c.netChatOn || c.cleanScreen || PartyChat()))) return;
-    const float w = 420 * S * c.netChatScale, x = c.netChatPos & 2 ? disp.x - w - 22 * S : 22 * S; const bool top = c.netChatPos & 1;
+    const float w = 420 * S * c.netChatScale, side = PartyInset(false) + PartyInset(true), x = (side > 0.f ? !PartyLeft() : (c.netChatPos & 2) != 0) ? disp.x - w - 22 * S - side : 22 * S + side; const bool top = c.netChatPos & 1;
     const float line = 40 * S, edge = top ? 70 * S : disp.y - 150 * S, sa = g_alpha; g_alpha = 1.f;
     ChatLines(ImGui::GetBackgroundDrawList(), ImVec2(x, edge + (top ? line + 8 * S : 0)), w, edge, c.netChatRows, c.netChatScale, g_chatOpen, top);
     if (g_chatOpen) {

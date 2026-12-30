@@ -2,6 +2,10 @@
 // Included from ui.cpp inside its anonymous namespace after ui_net.inl. It has no logic of its own: the same actions as in the tab "Друзья".
 
 float g_partyAnim = 0.f, g_partyH = 0.f, g_partyFixed = 300.f, g_partyInvite = -100.f; net::Id g_partyWho = 0;      // fixed: the height without the two lists; invite: "+" was pressed without a room
+// The second look, a strip along the whole edge of the screen: faces only, under the mouse it opens to the full window.
+float g_partyWide = 0.f, g_partyLeave = 0.f; bool g_partyBusy = false, g_partyLive = true;      // wide: 0 the strip, 1 open; busy: something is typed or held there; live: the controls stand still and may be pressed
+bool PartyStrip() { return g_cfg.partyStyle == 1; }
+bool PartyLeft() { return g_cfg.partySide == 2 || (g_cfg.partySide == 0 && g_cfg.cuiLayout == 1); }
 float PU() { return S * g_cfg.partyScale; }
 void PText(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const std::string& t, float most = 1e9f, float k = 1.f) {
     const float fs = f->FontSize * g_cfg.partyScale * k; const char* end = nullptr; std::string cut = t;
@@ -14,7 +18,7 @@ float PRound(float k = 0.6f) { return g_cfg.partyRadius * k * S; }
 // kind: 0 quiet, 1 the main one, 2 a warning, 3 it only tells something
 bool PButton(const char* id, const std::string& t, ImVec2 a, ImVec2 z, int kind) {
     ImDrawList* dl = ImGui::GetWindowDrawList(); const ImVec2 b(a.x + z.x, a.y + z.y);
-    ImGui::SetCursorScreenPos(a); const bool hit = ImGui::InvisibleButton(id, z) && kind != 3, hot = ImGui::IsItemHovered() && kind != 3;
+    ImGui::SetCursorScreenPos(a); const bool hit = ImGui::InvisibleButton(id, z) && kind != 3 && g_partyLive, hot = ImGui::IsItemHovered() && kind != 3;
     const float hv = Anim(ImGui::GetID(id), hot ? 1.f : 0.f), r = std::min(PRound(), z.y * 0.5f);
     if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     if (kind == 1) {
@@ -59,32 +63,91 @@ bool PartyWanted() {
     bool menu, pause; { std::lock_guard<std::mutex> lk(g_snap.mtx); pause = g_snap.inPause; menu = g_snap.inMainMenu && !g_snap.uiSuspended && !pause; }
     return g_cfg.partyOn && g_cfg.customUi && !g_open && !g_disclaimerOpen && !g_chatOpen && (menu || (pause && g_cfg.partyPause && g_nt.room));
 }
-bool PartyChat() { return g_partyAnim > 0.3f && g_cfg.partyOpen && g_cfg.partyChat; }      // the same lines are in the window
+bool PartyLists() { return PartyStrip() ? g_cfg.partyFriends : g_cfg.partyOpen && g_cfg.partyFriends; }      // the friends are shown
+float PartyInset(bool left) { return PartyStrip() && PartyLeft() == left ? g_partyAnim * g_cfg.partyStripW * PU() : 0.f; }      // what the strip takes from that side
+bool PartyChat() { return g_partyAnim > 0.3f && (PartyStrip() ? g_partyWide > 0.5f : g_cfg.partyOpen) && g_cfg.partyChat; }      // the same lines are in the window
+// The folded strip: how many, the faces, free places, a call, the friends, whether one can start.
+void PartyFaces(ImDrawList* dl, float cx, float H, float w, int size) {
+    const Config& c = g_cfg; const float u = PU(), r = w * 0.29f, step = r * 2 + 13 * u; const bool online = g_nt.steam == net::SS_Ready;
+    const int n = g_nt.room ? (int)g_nt.members.size() : 1; float y = 18 * u;
+    PMid(dl, F_Small, ImVec2(cx, y + 6 * u), C_DIM, "ПАТИ", w - 6 * u); PMid(dl, F_Semi, ImVec2(cx, y + 25 * u), g_nt.room ? Accent() : C_TEXT, std::to_string(n) + "/" + std::to_string(size), w - 6 * u); y += 48 * u;
+    if (!online) { PRing(dl, ImVec2(cx, y + r), r, A(RGBA(255, 180, 80, 0.7f)), 1.6f * u); PMid(dl, F_Semi, ImVec2(cx, y + r), RGBA(255, 180, 80), "!", r * 2); return; }
+    const bool go = g_nt.room && g_nt.able && !g_nt.starting && !g_nt.inRun && (g_nt.host || g_nt.run); const float end = H - 16 * u - (go ? step : 0.f);
+    if (g_nt.inviteRoom && g_nt.inviteRoom != g_nt.roomId) {
+        const float k = 0.5f + 0.5f * std::sin(g_time * 4.f); const ImVec2 m(cx, y + r);
+        dl->AddCircleFilled(m, r, A(Accent(0.16f + 0.2f * k)), 40); dl->AddCircle(m, r + 3 * u * k, A(Accent(1.f - 0.6f * k)), 40, 2 * u); PMid(dl, F_Semi, m, Accent(), "!", r * 2, 1.15f); y += step;
+    }
+    for (int i = 0; i < std::clamp(size, 2, net::kMostPlayers) && y + r * 2 <= end; ++i, y += step) {
+        const ImVec2 m(cx, y + r); const net::MemberView* v = g_nt.room && i < n ? &g_nt.members[i] : nullptr;
+        if (v || (!g_nt.room && i == 0)) {
+            const ImU32 col = v ? NetCol(v->look.col) : Accent(); const float al = v && (!v->hello || !v->fits) ? 0.45f : 1.f;
+            PFace(dl, v ? v->id : g_nt.meId, v ? v->name : g_nt.me, m, r, col, al); PRing(dl, m, r + 2.5f * u, A(WithAlpha(col, al)), 2 * u);
+            if (v && v->host) { const ImVec2 q(m.x + r * 0.78f, m.y - r * 0.78f); dl->AddCircleFilled(q, 8 * u, A(RGBA(16, 18, 23)), 24); PCrown(dl, q, 4.4f * u); }
+        } else {
+            const ImU32 col = A(RGBA(255, 255, 255, 0.24f)); PRing(dl, m, r, col, 1.5f * u); dl->AddLine(ImVec2(m.x - 6 * u, m.y), ImVec2(m.x + 6 * u, m.y), col, 2 * u); dl->AddLine(ImVec2(m.x, m.y - 6 * u), ImVec2(m.x, m.y + 6 * u), col, 2 * u);
+        }
+    }
+    if (c.partyFriends && c.partyStripPals) {
+        int live = 0, i = 0; for (auto& f : g_nt.friends) live += PartyFriend(f);
+        const float fr = r * 0.86f, fs = fr * 2 + 11 * u; const int fit = (int)((end - y - 14 * u) / fs);
+        if (live && fit > 0) {
+            dl->AddLine(ImVec2(cx - w * 0.22f, y + 3 * u), ImVec2(cx + w * 0.22f, y + 3 * u), A(RGBA(255, 255, 255, 0.14f)), std::max(1.f, S)); y += 14 * u;
+            for (auto& f : g_nt.friends) {
+                if (!PartyFriend(f)) continue;
+                const ImVec2 m(cx, y + fr); if (i == fit - 1 && live > fit) { PMid(dl, F_Semi, m, C_DIM, "+" + std::to_string(live - i), w - 6 * u); break; }
+                const ImU32 dot = f.here ? Accent() : f.state == 1 ? RGBA(96, 170, 255) : C_DIM; const ImVec2 q(m.x + fr * 0.72f, m.y + fr * 0.72f);
+                PFace(dl, f.id, f.name, m, fr, dot, f.state == 1 || f.here ? 1.f : 0.6f); dl->AddCircleFilled(q, 5.5f * u, A(RGBA(16, 18, 23)), 16); dl->AddCircleFilled(q, 3.8f * u, A(dot), 16); y += fs; ++i;
+            }
+        }
+    }
+    if (go) { const ImVec2 m(cx, H - 16 * u - r); const float k = r * 0.36f; dl->AddCircleFilled(m, r, A(Accent()), 40); dl->AddTriangleFilled(ImVec2(m.x - k * 0.75f, m.y - k), ImVec2(m.x + k * 1.1f, m.y), ImVec2(m.x - k * 0.75f, m.y + k), A(OnAccent())); }
+}
 void DrawParty(ImVec2 disp) {
     Config& c = g_cfg; const bool want = PartyWanted() && !g_subPop.open && !g_morePop.open;
     g_partyAnim = Approach(g_partyAnim, want ? 1.f : 0.f, 10.f);
     if (g_partyInvite > 0 && g_nt.room) { if (g_time - g_partyInvite < 15 && g_nt.host) { if (g_partyWho) ActionNet(NT_Invite, g_partyWho); else ActionNet(NT_Overlay); } g_partyInvite = -100; }
-    if (g_partyAnim <= 0.004f) return;
+    if (g_partyAnim <= 0.004f) { g_partyWide = 0.f; g_partyBusy = false; return; }
     AccentSwap own(c.cuiOwnAccent, c.cuiAccent);
-    const float sa = g_alpha, u = PU(), edge = 26 * S, W = std::min(c.partyW * u, disp.x - 2 * edge), pad = 16 * u, w = W - pad * 2, gap = 8 * u; g_alpha = EaseOut(g_partyAnim);
-    const bool left = c.partySide == 2 || (c.partySide == 0 && c.cuiLayout == 1), online = g_nt.steam == net::SS_Ready;
-    const float most = disp.y - edge * 2, H = std::min(most, std::max(48 * u, g_partyH)), x = (left ? edge : disp.x - W - edge) + (1 - g_alpha) * 30 * S * (left ? -1 : 1), y = c.partyAlign == 0 ? edge : c.partyAlign == 1 ? (disp.y - H) * 0.5f : disp.y - edge - H;
-    ImGui::SetNextWindowPos(ImVec2(x, y)); ImGui::SetNextWindowSize(ImVec2(W, H));
+    const bool strip = PartyStrip(), open = strip || c.partyOpen;
+    const float sa = g_alpha, u = PU(), edge = strip ? 0.f : 26 * S, W = std::min(c.partyW * u, disp.x - 2 * edge), pad = 16 * u, w = W - pad * 2, gap = 8 * u; g_alpha = EaseOut(g_partyAnim);
+    const bool left = PartyLeft(), online = g_nt.steam == net::SS_Ready;
+    const float most = disp.y - edge * 2, H = strip ? disp.y : std::min(most, std::max(48 * u, g_partyH)), thin = std::min(c.partyStripW * u, W);
+    if (strip) {
+        const float now = thin + (W - thin) * EaseOut(g_partyWide); const ImVec2 q = ImGui::GetIO().MousePos;
+        const bool over = q.y >= 0 && q.y < disp.y && (left ? q.x >= 0 && q.x < now : q.x >= disp.x - now && q.x < disp.x);
+        g_partyLeave = over || g_partyBusy ? 0.f : g_partyLeave + g_dt;
+        const bool wide = want && (c.partyPin || over || g_partyBusy || (g_partyWide > 0.f && g_partyLeave < c.partyStripStay));
+        g_partyWide = c.animations ? Approach(g_partyWide, wide ? 1.f : 0.f, c.partyStripSpeed) : wide ? 1.f : 0.f; if (std::fabs(g_partyWide - (wide ? 1.f : 0.f)) < 0.004f) g_partyWide = wide ? 1.f : 0.f;
+    }
+    g_partyLive = !strip || g_partyWide > 0.75f; g_partyBusy = false;
+    const float shown = strip ? thin + (W - thin) * EaseOut(g_partyWide) : W, x = (left ? edge : disp.x - shown - edge) + (1 - g_alpha) * 30 * S * (left ? -1 : 1), y = c.partyAlign == 0 ? edge : c.partyAlign == 1 ? (disp.y - H) * 0.5f : disp.y - edge - H;
+    ImGui::SetNextWindowPos(ImVec2(x, y)); ImGui::SetNextWindowSize(ImVec2(shown, H));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1)); ImGui::PushStyleVar(ImGuiStyleVar_Alpha, g_alpha);
     ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoScrollWithMouse;
     if (!want) fl |= ImGuiWindowFlags_NoInputs;
     ImGui::Begin("##party", nullptr, fl);
-    ImDrawList* dl = ImGui::GetWindowDrawList(); const ImVec2 p(x, y), b(x + W, y + H); const float R = c.partyRadius * S;
+    ImDrawList* dl = ImGui::GetWindowDrawList(); const ImVec2 p(x, y), b(x + W, y + H), pb(x + shown, y + H); const float R = strip ? 0.f : c.partyRadius * S;
     const bool glass = Glass(c.blurCui); if (glass) BlurCapture(dl);
-    Panel(dl, p, b, PanelCol(c.partyAlpha), R, glass); if (c.partyEdge) dl->AddRect(p, b, A(RGBA(255, 255, 255, 0.09f)), R, 0, S);
+    Panel(dl, p, pb, PanelCol(c.partyAlpha), R, glass);
+    if (strip) {
+        if (c.partyEdge) { const float lx = left ? pb.x - S : p.x; dl->AddRectFilled(ImVec2(lx, y), ImVec2(lx + S, pb.y), A(LerpCol(RGBA(255, 255, 255, 0.09f), Accent(0.5f), g_partyWide))); }
+        if (g_partyWide < 0.99f) { const float ga = g_alpha; g_alpha *= std::max(0.f, 1.f - g_partyWide * 2.2f); if (g_alpha > 0.004f) PartyFaces(dl, left ? x + thin * 0.5f : pb.x - thin * 0.5f, H, thin, g_nt.room ? std::max(g_nt.size, (int)g_nt.members.size()) : c.netSize); g_alpha = ga; }
+        g_alpha *= std::clamp(g_partyWide * 1.6f - 0.6f, 0.f, 1.f);
+        if (g_alpha <= 0.004f) { ImGui::End(); ImGui::PopStyleVar(3); g_alpha = sa; return; }
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, g_alpha);
+    if (c.partyEdge && !strip) dl->AddRect(p, b, A(RGBA(255, 255, 255, 0.09f)), R, 0, S);
     // ---- the head: a press folds the window
     float cy = y; const int size = g_nt.room ? std::max(g_nt.size, (int)g_nt.members.size()) : c.netSize, n = g_nt.room ? (int)g_nt.members.size() : 1;
-    ImGui::SetCursorScreenPos(p); if (ImGui::InvisibleButton("##head", ImVec2(W, 48 * u))) { c.partyOpen = !c.partyOpen; ConfigMarkDirty(); }
-    const float hv = Anim("partyhead", ImGui::IsItemHovered() ? 1.f : 0.f); if (hv > 0) ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(b.x, y + 48 * u), A(RGBA(255, 255, 255, 0.04f * hv)), R, c.partyOpen ? ImDrawFlags_RoundCornersTop : 0);
+    ImGui::SetCursorScreenPos(p); if (ImGui::InvisibleButton("##head", ImVec2(W, 48 * u)) && g_partyLive) { bool& on = strip ? c.partyPin : c.partyOpen; on = !on; ConfigMarkDirty(); }
+    const float hv = Anim("partyhead", ImGui::IsItemHovered() ? 1.f : 0.f); if (hv > 0) ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(b.x, y + 48 * u), A(RGBA(255, 255, 255, 0.04f * hv)), R, open ? ImDrawFlags_RoundCornersTop : 0);
     PText(dl, F_Semi, ImVec2(x + pad, y + 15 * u), C_TEXT, "ПАТИ"); const float tx = x + pad + PSize(F_Semi, "ПАТИ").x + 10 * u;
     PText(dl, F_Body, ImVec2(tx, y + 15 * u), g_nt.room ? Accent() : C_DIM, std::to_string(n) + "/" + std::to_string(size));
-    { const ImVec2 q(b.x - pad - 5 * u, y + 24 * u); const float d = c.partyOpen ? 1.f : -1.f; const ImVec2 v[3] = {{q.x - 6 * u, q.y + 3 * u * d}, {q.x, q.y - 3 * u * d}, {q.x + 6 * u, q.y + 3 * u * d}}; dl->AddPolyline(v, 3, A(LerpCol(C_DIM, C_TEXT, hv)), 0, 2 * u); }
-    if (!c.partyOpen && g_nt.room) { float fx = b.x - pad - 34 * u; for (size_t i = g_nt.members.size(); i-- > 0; fx -= 30 * u) { auto& m = g_nt.members[i]; PFace(dl, m.id, m.name, ImVec2(fx, y + 24 * u), 12 * u, NetCol(m.look.col)); PRing(dl, ImVec2(fx, y + 24 * u), 13 * u, A(NetCol(m.look.col)), 1.5f * u); } }
+    if (strip) {      // the pin: the strip stays open
+        const std::string t = c.partyPin ? "закреплено" : "закрепить"; const ImVec2 z = PSize(F_Small, t), q(b.x - pad - 5 * u, y + 24 * u); const ImU32 col = c.partyPin ? Accent() : LerpCol(C_DIM, C_TEXT, hv);
+        PText(dl, F_Small, ImVec2(q.x - 14 * u - z.x, q.y - z.y * 0.5f), col, t); if (c.partyPin) dl->AddCircleFilled(ImVec2(q.x, q.y - 4 * u), 5 * u, A(col), 20); else dl->AddCircle(ImVec2(q.x, q.y - 4 * u), 4.4f * u, A(col), 20, 1.6f * u); dl->AddLine(ImVec2(q.x, q.y + u), ImVec2(q.x, q.y + 9 * u), A(col), 1.8f * u);
+    } else { const ImVec2 q(b.x - pad - 5 * u, y + 24 * u); const float d = c.partyOpen ? 1.f : -1.f; const ImVec2 v[3] = {{q.x - 6 * u, q.y + 3 * u * d}, {q.x, q.y - 3 * u * d}, {q.x + 6 * u, q.y + 3 * u * d}}; dl->AddPolyline(v, 3, A(LerpCol(C_DIM, C_TEXT, hv)), 0, 2 * u); }
+    if (!open && g_nt.room) { float fx = b.x - pad - 34 * u; for (size_t i = g_nt.members.size(); i-- > 0; fx -= 30 * u) { auto& m = g_nt.members[i]; PFace(dl, m.id, m.name, ImVec2(fx, y + 24 * u), 12 * u, NetCol(m.look.col)); PRing(dl, ImVec2(fx, y + 24 * u), 13 * u, A(NetCol(m.look.col)), 1.5f * u); } }
     cy += 48 * u; float lists = 0;
     // ---- somebody calls: seen in the folded window too
     if (g_nt.inviteRoom && g_nt.inviteRoom != g_nt.roomId && online) {
@@ -95,8 +158,8 @@ void DrawParty(ImVec2 disp) {
         cy += h + gap;
     }
     auto note = [&](const std::string& t, ImU32 col) { const float fs = F_Small->FontSize * c.partyScale; const ImVec2 z = F_Small->CalcTextSizeA(fs, FLT_MAX, w, t.c_str()); dl->AddText(F_Small, fs, ImVec2(x + pad, cy), A(col), t.c_str(), nullptr, w); cy += z.y + gap; };
-    if (c.partyOpen && !online) note("Steam не подключён. " + (g_nt.why.empty() ? std::string("Игра ещё не ответила.") : g_nt.why), C_DIM);
-    if (c.partyOpen && online) {
+    if (open && !online) note("Steam не подключён. " + (g_nt.why.empty() ? std::string("Игра ещё не ответила.") : g_nt.why), C_DIM);
+    if (open && online) {
         // ---- the places
         const int slots = std::clamp(size, 2, net::kMostPlayers); const float cw = w / slots, r = std::min(30 * u, cw * 0.36f);
         for (int i = 0; i < slots; ++i) {
@@ -113,7 +176,7 @@ void DrawParty(ImVec2 disp) {
                 PRing(dl, m, r, A(LerpCol(RGBA(255, 255, 255, 0.22f), Accent(), k)), 1.6f * u); const ImU32 pc = A(LerpCol(C_DIM, Accent(), k));
                 dl->AddLine(ImVec2(m.x - 8 * u, m.y), ImVec2(m.x + 8 * u, m.y), pc, 2 * u); dl->AddLine(ImVec2(m.x, m.y - 8 * u), ImVec2(m.x, m.y + 8 * u), pc, 2 * u);
                 PMid(dl, F_Small, ImVec2(m.x, m.y + r + 17 * u), C_DIM, "Позвать", cw - 2 * u);
-                if (hit && !g_nt.busy) { if (g_nt.room) ActionNet(NT_Overlay); else { g_partyInvite = std::max(0.001f, g_time); g_partyWho = 0; ActionNet(NT_Create); } }
+                if (hit && g_partyLive && !g_nt.busy) { if (g_nt.room) ActionNet(NT_Overlay); else { g_partyInvite = std::max(0.001f, g_time); g_partyWho = 0; ActionNet(NT_Create); } }
             }
         }
         cy += r * 2 + 58 * u;
@@ -143,7 +206,7 @@ void DrawParty(ImVec2 disp) {
         }
         // ---- the two lists share what is left of the screen
         const float room = std::max(0.f, most - g_partyFixed); int live = 0; for (auto& f : g_nt.friends) live += PartyFriend(f);
-        const bool talk = c.partyChat && g_nt.room; const float row = 46 * u, chatH = talk ? std::clamp(room * 0.45f, 0.f, 150 * u) : 0.f, friendH = c.partyFriends ? std::min(std::max(0.f, room - chatH), row * std::clamp(live, 1, c.partyRows)) : 0.f;
+        const bool talk = c.partyChat && g_nt.room; const float row = 46 * u, chatH = talk ? std::clamp(room * (strip && !c.partyFriends ? 1.f : 0.45f), 0.f, strip ? room : 150 * u) : 0.f, friendH = !c.partyFriends ? 0.f : strip ? std::max(0.f, room - chatH) : std::min(std::max(0.f, room - chatH), row * std::clamp(live, 1, c.partyRows));
         if (c.partyFriends) {
             PText(dl, F_Small, ImVec2(x + pad, cy + 2 * u), C_DIM, "ДРУЗЬЯ В СЕТИ · " + std::to_string(live)); cy += 24 * u;
             if (friendH > row * 0.8f) {
@@ -179,7 +242,8 @@ void DrawParty(ImVec2 disp) {
         cy += 6 * u;
         g_partyFixed = cy - y - lists;
     } else if (cy > y + 49 * u) cy += 6 * u;
-    ImGui::End(); ImGui::PopStyleVar(3);
+    g_partyBusy = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsAnyItemActive();
+    ImGui::PopStyleVar(); ImGui::End(); ImGui::PopStyleVar(3);
     const float full = std::min(most, cy - y); g_partyH = g_partyH < 1.f || std::fabs(full - g_partyH) < 1.f ? full : Approach(g_partyH, full, 18.f);
     g_alpha = sa;
 }
@@ -190,14 +254,21 @@ void PartyPage() {
     if (!c.customUi) Note("Окно видно вместе с кастомным интерфейсом. Сейчас он выключен.", true);
     if (!c.partyOn) return;
     ToggleRow("pppa", "И в меню паузы", "Когда вы в комнате", &c.partyPause);
+    SegRow("ppst", "Стиль", &c.partyStyle, {"Окно", "Полоса"}); const bool strip = PartyStrip();
+    if (strip) {
+        Note("Полоса во всю высоту у края экрана. Наведите мышь, и она раскроется.");
+        SectionLabel("ПОЛОСА");
+        SliderRow("ppsw", "Ширина свёрнутой", &c.partyStripW, 52.f, 120.f, "%.0f"); SliderRow("ppss", "Скорость раскрытия", &c.partyStripSpeed, 4.f, 30.f, "%.0f"); SliderRow("ppsy", "Закрывать через, с", &c.partyStripStay, 0.f, 2.f, "%.1f");
+        ToggleRow("pppn", "Всегда раскрыта", "То же, что нажать на заголовок полосы", &c.partyPin); if (c.partyFriends) ToggleRow("ppsf", "Друзья в свёрнутой полосе", nullptr, &c.partyStripPals, true);
+    }
     SectionLabel("МЕСТО И РАЗМЕР");
-    SegRow("ppsd", "Сторона", &c.partySide, {"Авто", "Справа", "Слева"}); SegRow("ppal", "По высоте", &c.partyAlign, {"Сверху", "По центру", "Снизу"});
-    PctRow("ppsc", "Размер", &c.partyScale, 0.7f, 1.5f); SliderRow("ppwd", "Ширина", &c.partyW, 280.f, 480.f, "%.0f");
+    SegRow("ppsd", "Сторона", &c.partySide, {"Авто", "Справа", "Слева"}); if (!strip) SegRow("ppal", "По высоте", &c.partyAlign, {"Сверху", "По центру", "Снизу"});
+    PctRow("ppsc", "Размер", &c.partyScale, 0.7f, 1.5f); SliderRow("ppwd", strip ? "Ширина раскрытой" : "Ширина", &c.partyW, 280.f, 480.f, "%.0f");
     SectionLabel("ВИД");
     PctRow("ppaf", "Плотность фона", &c.partyAlpha, 0.2f, 1.f); SliderRow("pprd", "Скругление", &c.partyRadius, 0.f, 28.f, "%.0f"); ToggleRow("pped", "Контур", nullptr, &c.partyEdge, true);
     ToggleRow("pppc", "Аватарки Steam", "Иначе первая буква имени", &c.partyPics); ToggleRow("ppro", "Круглые аватарки", nullptr, &c.partyRound, true);
     SectionLabel("ЧТО ВНУТРИ");
     ToggleRow("pppg", "Задержка связи", nullptr, &c.partyPing, true); ToggleRow("ppfr", "Друзья в сети", nullptr, &c.partyFriends, true);
-    if (c.partyFriends) IntSliderRow("pprw", "Друзей видно сразу", &c.partyRows, 2, 10);
+    if (c.partyFriends && !strip) IntSliderRow("pprw", "Друзей видно сразу", &c.partyRows, 2, 10);
     ToggleRow("ppch", "Чат", nullptr, &c.partyChat, true);
 }
