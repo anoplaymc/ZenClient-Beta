@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 #include <cstddef>
+#include <climits>
 #include <unordered_map>
 using U::V3;
 
@@ -110,7 +111,7 @@ bool Enabled(Il2CppObject* o) { return Of(o)->enabled; }
 void SetEnabled(Il2CppObject* o, bool on) { Of(o)->enabled = on; }
 int Layer(Il2CppObject* o) { return Of(o)->layer; }
 int NameToLayer(const char*) { return 11; }
-bool PrefHasKey(const char*) { return true; }
+static std::string g_absent; bool PrefHasKey(const char* k) { return g_absent != k; }
 V3 Forward(Il2CppObject*) { return {0, 0, 1}; }
 float TimeScale() { return 1; }
 static int g_warps = 0;
@@ -118,6 +119,8 @@ void AgentWarp(Il2CppObject* o, V3 p) { SetPos(o, p); ++g_warps; }
 bool HasFloor() { return true; }
 static bool g_noFloor = false;
 bool FloorAt(V3 p, float, V3& h) { h = p; return !g_noFloor; }
+void ButtonClick(Il2CppObject*) { ++g_calls["click"]; }
+Il2CppArray* FindAll(void* k) { return Array(g_world[(const char*)k]); }
 Il2CppArray* FindObjectsOfType(void* k) {
     if (k == C.Renderer) { static Obj r; return Array({&r}); }
     std::string n = (const char*)k; if (!L) return Array({});
@@ -148,7 +151,7 @@ struct NpcClass { void* klass; const char* label; int type; };
 std::vector<NpcClass> g_npcClasses;
 bool Key(int vk) { return g_keys[vk]; }
 bool GameFocused() { return true; }
-namespace pz { bool shown = false, leaving = false; int lastFrame = 0; uint32_t selfH = 0; std::vector<std::function<void()>> after; int done = -1; void Do(int a) { done = a; } }
+namespace pz { bool shown = false, leaving = false, again = false; int lastFrame = 0; uint32_t selfH = 0; std::vector<std::function<void()>> after; int done = -1; void Do(int a) { done = a; } }
 bool g_modeGod = false, g_modeInvis = false, g_modeFreeze = false; float g_modeSpeed = 1.f;
 bool Helped() { return g_cfg.god || g_cfg.invisible || g_cfg.freezeEnemies || g_cfg.fly || g_cfg.noclip || g_cfg.speed || g_cfg.timeOn || g_autoMask; }
 struct Color { float r, g, b, a; }; struct Quat { float x, y, z, w; };
@@ -202,7 +205,7 @@ template <typename T> bool Hook(void* target, void* detour, T** orig) {
     return true;
 }
 #include "../src/modes.hpp"
-namespace co { bool Forced(Il2CppString*, int&); void Called(int, Il2CppObject*); }
+namespace co { bool Forced(Il2CppString*, int&); void Wrote(Il2CppString*, int); void Called(int, Il2CppObject*); }
 #include "../src/features_pvp.inl"
 #include "../src/items.hpp"
 namespace ti { static int cheats = 0; void Cheat() { ++cheats; } }        // the timer has its own test
@@ -262,7 +265,7 @@ void Play(int m) {      // from the main menu
     L = nullptr; g_scene = 0; g_inMenu = true; g_inGame = false; pz::selfH = 0; Step(0.2f);
     CHECK(!pvp::On());
     g_mainMenuH = il2::GcNew(Raw(&menu)); g_cfg.pvpMode = m;
-    int n = g_calls["MainMenu.OnClickPlay"]; pvp::Start(false); CHECK(g_calls["MainMenu.OnClickPlay"] == n + 1 && pvp::On());
+    int n = g_calls["MainMenu.PlayLoad"]; pvp::Start(false); CHECK(g_calls["MainMenu.PlayLoad"] == n + 1 && pvp::On());
     Step(1);
     L = NewLevel(); g_scene = 1; g_inMenu = false; g_inGame = true; static Obj pause; pz::selfH = il2::GcNew(Raw(&pause));
     for (int i = 0; i < 2; ++i) if (i || Pref("Granny")) (i ? pvp::hk_AiStart<1> : pvp::hk_AiStart<0>)(Raw(&L->ai[i]), nullptr);

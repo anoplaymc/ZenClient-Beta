@@ -5,6 +5,7 @@
 #include "steam.hpp"
 #include "version.hpp"
 #include <cstddef>
+#include <climits>
 #include <utility>
 #include <ctime>
 #include "unity.hpp"
@@ -919,6 +920,7 @@ uint32_t selfH = 0, canvasH[SC_Count] = {};
 bool hidden[SC_Count] = {};
 bool keyWait = false;          // KeyBindManage waits for a key
 bool leaving = false;          // the scene is being reloaded or left
+bool again = false;            // ... reloaded: the run starts anew
 int lastFrame = -1000, screen = -1;
 // what a "native" button opens keeps the game's own look; from: the screen it was pressed on, -1 = until the key is pressed again
 struct { bool on = false, seen = false; int from = -1; float t = 0.f; } native;
@@ -1058,7 +1060,7 @@ void Do(int act) {
     bool ok = false;
     il2::Invoke(m, self, nullptr, &ok);
     LOG("key bind: %s ok=%d", m->name, ok);
-    if (ok && act != BA_Pause) leaving = true;
+    if (ok && act != BA_Pause) { leaving = true; again = act == BA_Restart; }
 }
 
 // Called after every Paused.Update.
@@ -1103,6 +1105,7 @@ void Watch(int frame) {
 namespace co {
 bool Forced(Il2CppString* key, int& value);      // the settings of a shared run
 void Called(int call, Il2CppObject* self);       // net::kCalls
+void Wrote(Il2CppString* key, int value);        // the game has written one of them
 void Escaped(int exit);
 bool Wants();
 }

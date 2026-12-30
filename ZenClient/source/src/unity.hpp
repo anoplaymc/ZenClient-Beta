@@ -26,6 +26,7 @@ extern Classes C;
 bool Init();
 
 Il2CppArray* FindObjectsOfType(void* klass);
+Il2CppArray* FindAll(void* klass);                         // those that are switched off as well
 std::string Name(Il2CppObject* obj);
 
 Il2CppObject* TransformOf(Il2CppObject* comp);

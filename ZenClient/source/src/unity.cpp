@@ -225,6 +225,7 @@ Il2CppArray* FindObjectsOfType(void* klass) {
     if (!t) return nullptr;
     return i_FindObjectsOfType(t, false);
 }
+Il2CppArray* FindAll(void* klass) { Il2CppObject* t = il2::TypeObject(klass); return t ? i_FindObjectsOfType(t, true) : nullptr; }
 
 std::string Name(Il2CppObject* o) { return il2::Alive(o) && f_GetName ? il2::ToUtf8(f_GetName(o, nullptr)) : std::string(); }
 Il2CppObject* TransformOf(Il2CppObject* c) { return il2::Alive(c) ? f_GetTransform(c, nullptr) : nullptr; }

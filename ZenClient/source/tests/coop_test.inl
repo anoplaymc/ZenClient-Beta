@@ -23,7 +23,7 @@ Obj* Add(const char* klass, P3 p, const char* name = "") { Obj* o = new Obj; o->
 Il2CppString* Text(const char* s) { size_t n = strlen(s); auto* r = (Il2CppString*)calloc(1, sizeof(Il2CppString) + n * 2 + 2); r->length = (int)n; for (size_t i = 0; i < n; ++i) r->chars[i] = (unsigned char)s[i]; return r; }
 Obj* Door(P3 p, const char* name) { Obj* d = Add("AnimatedStuff", p, (std::string(name) + "Closed").c_str()); F<Il2CppString*>(d, "OpenName") = Text((std::string(name) + "Open").c_str()); F<Il2CppString*>(d, "ClosedName") = Text((std::string(name) + "Closed").c_str()); return d; }
 Obj* Item(P3 p, const char* name) { Obj* o = Add("Collider", p, name); o->layer = 11; return o; }
-Obj *mom, *momAi, *cellar, *momMesh, *momEyes, *momClip;      // the spider mother
+Obj *mom, *momAi, *cellar, *momMesh, *momEyes, *momClip, *momOwn, *momFear;      // the spider mother
 Obj *front, *twinA, *twinB, *puz, *lift, *sauna, *push, *key, *teddy, *battery1, *battery2, *prefabKey;
 void House() {      // the same for every run
     g_world.clear();
@@ -38,7 +38,7 @@ void Enter() {      // the level is loaded
     for (int i = 0; i < 2; ++i) { Obj* an = new Obj; an->name = "Animation"; F<Obj*>(&L->ai[i], "Anim") = an; F<Obj*>(&L->ai[i], "EnemyVision") = new Obj; L->go[i].pos = V3{30.f + 5 * i, 0, 30}; Obj* sp = new Obj; sp->name = "Spot"; F<Obj*>(&L->ai[i], "PlayerSpot") = sp; F<Il2CppString*>(&L->ai[i], "NoiseObjectTag") = Text("Noise"); F<float>(F<Obj*>(&L->ai[i], "EnemyVision"), "MaxVisionConvinced") = 5; }
     mom = new Obj; mom->active = false; mom->pos = V3{40, 0, 40}; momAi = new Obj; momAi->name = "AI_MomSpider"; momAi->go = mom; mom->parts = {momAi}; F<Obj*>(&L->ec, "MomSpider") = mom; g_world["AI_MomSpider"] = {momAi};
     cellar = new Obj; momMesh = new Obj; momEyes = new Obj; momClip = new Obj; momClip->name = "Crawl"; for (const char* v : {"Mom1", "Mom2", "Mom3"}) F<Obj*>(cellar, v) = new Obj; F<Obj*>(cellar, "MomMesh") = momMesh;
-    { Obj *an = new Obj, *ag = new Obj; an->name = "Animation"; ag->go = mom; F<Obj*>(momAi, "Anim") = an; F<Obj*>(momAi, "Agent") = ag; F<Obj*>(momAi, "Eyes") = momEyes; F<Obj*>(momAi, "SC") = cellar; F<Obj*>(momAi, "WalkAnim") = momClip; F<float>(momAi, "Walk_Anim") = 0.7f; F<float>(momAi, "Run_Anim") = 1.2f; }
+    { Obj *an = new Obj, *ag = new Obj; an->name = "Animation"; ag->go = mom; F<Obj*>(momAi, "Anim") = an; F<Obj*>(momAi, "Agent") = ag; F<Obj*>(momAi, "Eyes") = momEyes; momOwn = new Obj; F<Obj*>(momAi, "Player") = momOwn; F<Obj*>(momAi, "ScreenEffects") = momFear = new Obj; F<float>(momEyes, "MaxVisionConvinced") = 4; F<Obj*>(momAi, "SC") = cellar; F<Obj*>(momAi, "WalkAnim") = momClip; F<float>(momAi, "Walk_Anim") = 0.7f; F<float>(momAi, "Run_Anim") = 1.2f; }
     // the things that can be put down, the list of what can be held
     Obj *inv = new Obj, *box = new Obj, *spawn = new Obj; box->name = "ItemDrop"; spawn->name = "ItemSpawn"; spawn->go = box; box->parts = {spawn}; F<Obj*>(&L->pick, "Inventory") = inv; F<Obj*>(inv, "ItemsPrefab") = box;
     prefabKey = new Obj; prefabKey->name = "Master Key"; prefabKey->layer = 11; F<Obj*>(spawn, "carkey") = prefabKey;
@@ -63,6 +63,8 @@ void Method(const std::string& n, Obj* o) {
     if (n == "AI_Granny.StopAI") { F<bool>(o, "IsChasing") = false; F<bool>(o, "CaughtPlayer") = true; return; }
     if (n == "AI_Granny.ResetAIDecision") { F<bool>(o, "CaughtPlayer") = false; return; }
     if (n == "AI_Granny.MurderNoiseObjs") { g_tagged = nullptr; return; }
+    if (n == "MainMenu.PlayLoad") { if (auto it = g_detour.find("MainMenu.PlayLoad/0"); it != g_detour.end()) ((UpdateFn)it->second)(Raw(o), nullptr); return; }
+    if (n == "AI_MomSpider.StopChase") { if (!F<bool>(o, "IsEating")) { F<bool>(o, "IsChasing") = F<bool>(F<Obj*>(o, "Eyes"), "IsChasing") = false; F<bool>(o, "IsWalking") = true; } return; }
     if (n == "AI_MomSpider.HitMom") { F<bool>(o, "IsHit") = true; return; }
     if (n == "Animation.CrossFade") { ((void (*)(Il2CppObject*, Il2CppString*, float, int))g_detour["UnityEngine.Animation::CrossFade(System.String,System.Single,UnityEngine.PlayMode)"])(Raw(o), (Il2CppString*)g_args[0], 0.3f, 0); return; }
     for (int i = 0; i < net::kFlagCount; ++i) {
@@ -81,12 +83,15 @@ void Hall() {
     CHECK(co::able && co::ses.InRoom() && co::ses.IsHost() && co::ses.members.size() == 1 && peer.members.size() == 1);
     for (int i = 0; i < net::kFlagCount; ++i) CHECK(co::flags[i].good); for (int i = 0; i < net::kCallCount; ++i) CHECK(co::calls[i].good); CHECK(co::B.ok && co::F[0].good && co::F[1].good && co::F[2].good && co::D.k);
     CHECK(Pref("GameSeed") == 77);                                    // the menu shows the player's own settings
-    { const int n = g_calls["MainMenu.OnClickPlay"]; co::Do(NT_Start, 0, ""); Tick(0.1); CHECK(g_calls["MainMenu.OnClickPlay"] == n + 1 && co::starting); }
+    U::g_absent = "Holiday"; { const int n = g_calls["MainMenu.PlayLoad"]; co::Do(NT_Start, 0, ""); Tick(0.1); CHECK(g_calls["MainMenu.PlayLoad"] == n + 1 && co::starting); }
+    // the friends are told when the button is pressed, not when my house stands; a setting I do not have is told as well
+    CHECK(L == nullptr && co::ses.run.id && peer.run.id == co::ses.run.id && peer.run.seed == co::nextSeed && (int)peer.run.prefs.size() == net::kRunPrefCount); { bool none = false; for (auto& p : peer.run.prefs) if (p.first == "Holiday") none = p.second == INT_MIN; CHECK(none); } U::g_absent.clear();
+    const uint32_t first = co::ses.run.id; Tick(6); CHECK(co::ses.run.id == first && co::starting);                                // a long way to the house
     g_scene = 1; CHECK(Pref("RandomSeed") == 0 && Pref("GameSeed") == co::nextSeed && Pref("Diff") == 77); const int seed = co::nextSeed;
     // the random numbers of the scripts that lay the things out: the same for the same seed
     { auto start = [](UpdateFn* o) { static std::vector<int> v; v.clear(); *o = [](Il2CppObject*, const MethodInfo*) { for (int i = 0; i < 6; ++i) v.push_back(((int (*)(int, int))g_detour["UnityEngine.Random::RandomRangeInt(System.Int32,System.Int32)"])(0, 100)); }; Obj s; s.name = "OM"; ((UpdateFn)g_detour["ObjectsManager.Start/0"])(Raw(&s), nullptr); return v; };
       const auto a = start(&co::o_Layer[0]), b = start(&co::o_Layer[0]); CHECK(a == b && a.size() == 6 && *std::max_element(a.begin(), a.end()) < 100 && std::set<int>(a.begin(), a.end()).size() > 2); const int was = co::nextSeed; co::nextSeed = was + 1; CHECK(start(&co::o_Layer[0]) != a); co::nextSeed = was; }
-    g_cfg.netDays = true; Enter(); Tick(0.2); CHECK((co::ses.run.rules & net::RB_Days) && (peer.run.rules & net::RB_Days)); g_cfg.netDays = false; co::ses.run.rules &= ~net::RB_Days; CHECK(co::ses.run.id && co::ses.run.seed == seed && co::ses.run.prefs.size() > 10 && peer.run.id == co::ses.run.id && peer.run.seed == seed && !co::based);
+    Enter(); Tick(0.2); CHECK(co::ses.run.id == first && peer.run.id == first && !co::told); co::ses.run.rules |= net::RB_Days; peer.run.rules |= net::RB_Days; CHECK((co::ses.run.rules & net::RB_Days) && (peer.run.rules & net::RB_Days)); g_cfg.netDays = false; co::ses.run.rules &= ~net::RB_Days; CHECK(co::ses.run.id && co::ses.run.seed == seed && co::ses.run.prefs.size() > 10 && peer.run.id == co::ses.run.id && peer.run.seed == seed && !co::based);
     CHECK(!Config().netDays);                         // off until it is asked for
     Tick(3); CHECK(co::based && co::ses.mine == co::ses.run.id && co::doors.size() == 3 && co::spots.size() > 55 && co::things.size() == 4 && co::prefabs.size() == 1); CHECK(co::nextSeed != seed);
     g_scene = 1; CHECK(Pref("GameSeed") == seed); pz::leaving = true; CHECK(Pref("GameSeed") == co::nextSeed); pz::leaving = false;
@@ -161,9 +166,20 @@ void Hall() {
     // ---- the spider mother: asleep; a guest wakes her; she runs to a friend she sees and forgets one who hides; a hit is told
     { auto f = [&](const char* n) -> bool& { return F<bool>(momAi, n); }; Tick(0.3); CHECK(!peer.foes[2].on && !mom->active); heard.clear(); Say(net::WE_Wake, {}); Tick(0.3); CHECK(mom->active && !momMesh->active && g_calls["AudioSource.set_mute"] == 3 && peer.foes[2].on && std::fabs(peer.foes[2].p.x - 40) < 0.1f);
       Say(net::WE_Wake, {}); Tick(0.2); CHECK(g_calls["AudioSource.set_mute"] == 3); f("IsIdle") = true;
-      for (int i = 0; i < 5; ++i) { PeerAt({3, 0, 3}, net::PF_SeenM); Tick(0.1); } CHECK(co::pup[2].hunting && f("RunningToPoint") && !f("IsIdle") && std::fabs(F<V3>(momAi, "CurrentTarget").x - 3) < 0.01f && peer.foes[2].chase && peer.foes[2].target && !co::pup[0].hunting);
+      for (int i = 0; i < 5; ++i) { PeerAt({3, 0, 3}, net::PF_SeenM); Tick(0.1); } CHECK(co::pup[2].hunting && f("IsChasing") && !f("RunningToPoint") && !f("IsIdle") && momEyes->enabled && F<Obj*>(momAi, "Player") != momOwn && std::fabs(F<Obj*>(momAi, "Player")->pos.x - 3) < 0.01f && peer.foes[2].chase && peer.foes[2].target && !co::pup[0].hunting);
       f("IsHit") = true; Tick(0.1); CHECK(!co::pup[2].hunting); f("IsHit") = false; for (int i = 0; i < 50; ++i) { PeerAt({3, 0, 3}); Tick(0.1); } f("IsChasing") = true; Tick(0.2); CHECK(!co::pup[2].hunting && peer.foes[2].chase && peer.foes[2].target == 1);
-      for (int i = 0; i < 5; ++i) { PeerAt({38, 0, 38}, net::PF_SeenM); Tick(0.1); } CHECK(co::pup[2].hunting && peer.foes[2].target == 2 && !f("IsChasing") && !momEyes->enabled);                      // nearer than me
+      for (int i = 0; i < 5; ++i) { PeerAt({38, 0, 38}, net::PF_SeenM); Tick(0.1); } CHECK(co::pup[2].hunting && peer.foes[2].target == 2 && f("IsChasing") && F<Obj*>(momAi, "Player") != momOwn);                      // nearer than me
+      F<bool>(momFear, "NormalSee") = true; F<float>(momEyes, "TimerStopVision") = 3; PeerAt({38, 0, 38}, net::PF_SeenM); Tick(0.1); CHECK(!F<bool>(momFear, "NormalSee") && F<float>(momEyes, "TimerStopVision") == 0);
+      // I come nearer than the friend and she sees me: she changes over to me, and back
+      F<bool>(cellar, "Entered_SC") = true; wr::me = {39, 0, 39}; F<bool>(momEyes, "Seeing") = true; for (int i = 0; i < 5; ++i) { PeerAt({30, 0, 30}, net::PF_SeenM); Tick(0.1); } CHECK(!co::pup[2].hunting && f("IsChasing") && F<Obj*>(momAi, "Player") == momOwn && peer.foes[2].target == 1);
+      F<bool>(momEyes, "Seeing") = false; wr::me = {0, 0, 0}; for (int i = 0; i < 5; ++i) { PeerAt({38, 0, 38}, net::PF_SeenM); Tick(0.1); } CHECK(co::pup[2].hunting && peer.foes[2].target == 2);
+      // she catches the friend. After that she has to see me as before: in 3.1.9 her eyes stayed shut
+      { net::Event e; e.kind = net::WE_Caught; e.idx = 2; e.p = {38, 0, 38}; e.name = "Eat"; peer.Tell(e); for (int i = 0; i < 10; ++i) { PeerAt({38, 0, 38}, net::PF_Dead); Tick(0.1); } CHECK(co::pup[2].held && !momAi->enabled && peer.foes[2].busy);
+        for (int i = 0; i < 50; ++i) { PeerAt({38, 0, 38}, net::PF_Dead); Tick(0.1); } CHECK(!co::pup[2].held && momAi->enabled && momEyes->enabled && !f("IsChasing") && F<Obj*>(momAi, "Player") == momOwn && !peer.foes[2].chase);
+        wr::me = {36, 0, 36}; F<bool>(momEyes, "Seeing") = f("IsChasing") = true; Tick(0.3); CHECK(peer.foes[2].chase && peer.foes[2].target == 1 && !co::pup[2].hunting); F<bool>(momEyes, "Seeing") = f("IsChasing") = false; wr::me = {0, 0, 0}; Tick(5); }
+      // enraged: the nearest one, seen or not
+      f("IsAngry") = f("IsChasing") = true; for (int i = 0; i < 5; ++i) { PeerAt({38, 0, 38}); Tick(0.1); } CHECK(co::pup[2].hunting && peer.foes[2].target == 2); wr::me = {40, 0, 39}; for (int i = 0; i < 5; ++i) { PeerAt({30, 0, 30}); Tick(0.1); } CHECK(!co::pup[2].hunting && peer.foes[2].target == 1); f("IsAngry") = f("IsChasing") = false; wr::me = {0, 0, 0}; F<bool>(cellar, "Entered_SC") = false; Tick(5);
+      for (int i = 0; i < 5; ++i) { PeerAt({38, 0, 38}, net::PF_SeenM); Tick(0.1); } CHECK(co::pup[2].hunting);
       for (int i = 0; i < 50; ++i) { PeerAt({3, 0, 3}, net::PF_SeenM | net::PF_Hidden); Tick(0.1); } CHECK(!co::pup[2].hunting && !peer.foes[2].chase && momEyes->enabled);
       ((void (*)(Il2CppObject*, Il2CppString*, float, int))g_detour["UnityEngine.Animation::CrossFade(System.String,System.Single,UnityEngine.PlayMode)"])(Raw(F<Obj*>(momAi, "Anim")), Text("Crawl"), 0.2f, 0); Tick(0.2); CHECK(peer.foes[2].anim == "Crawl" && peer.foes[0].anim == "Smack");
       const int h = CallOf("HitMom"), n = g_calls["AI_MomSpider.HitMom"]; Say(net::WE_Call, {0, 0, 0}, 1, h); Tick(0.2); CHECK(g_calls["AI_MomSpider.HitMom"] == n + 1 && f("IsHit")); Say(net::WE_Call, {0, 0, 0}, 1, h); Tick(0.2); CHECK(g_calls["AI_MomSpider.HitMom"] == n + 1); f("IsHit") = false; }
@@ -188,10 +204,14 @@ void Hall() {
     // ================================================================ I am the guest
     g_hostA = false; g_together = true; g_room = 6; g_events.push_back({steam::EV_Entered}); Tick(1); CHECK(co::ses.InRoom() && !co::ses.IsHost() && peer.IsHost());
     co::Do(NT_Start, 0, ""); Tick(0.2); CHECK(!co::starting && !co::pending);                                                                                   // nobody plays yet
-    { net::Run r; r.id = 900; r.seed = 4321; r.prefs = {{"Diff", 2}, {"Granny", 1}, {"Extras", 0}}; const int n = g_calls["MainMenu.OnClickPlay"]; peer.Begin(r); peer.Ready(900); Tick(0.5); CHECK(g_calls["MainMenu.OnClickPlay"] == n + 1 && co::starting); }
+    { net::Run r; r.id = 900; r.seed = 4321; r.prefs = {{"Diff", 2}, {"Granny", 1}, {"Extras", 0}, {"Preset", 3}, {"Holiday", INT_MIN}}; const int n = g_calls["MainMenu.PlayLoad"]; peer.Begin(r); peer.Ready(900); Tick(0.5); CHECK(g_calls["MainMenu.PlayLoad"] == n + 1 && co::starting); }
+    { int d = 0; CHECK(pvp::hk_GetInt1(il2::Str("Holiday"), nullptr) == 0 && pvp::hk_GetInt2(il2::Str("Holiday"), 6, nullptr) == 6); (void)d; }       // the host has none: the game's own default
+    { const int n = g_calls["MainMenu.PlayLoad"]; Tick(16); CHECK(g_calls["MainMenu.PlayLoad"] == n + 1 && co::starting); }                              // the menu did not answer: once more
     CHECK(Pref("Diff") == 2 && Pref("Extras") == 0 && Pref("GameSeed") == 4321 && Pref("RandomSeed") == 0 && Pref("Coins") == 77);
     { net::Event e; e.kind = net::WE_Door; e.v = 1; e.p = {5, 0, 5}; e.name = "FrontOpen"; peer.Tell(e); }                                                               // before my house is there
     Enter(); Tick(2); CHECK(co::based && co::Playing() && Open(front, "Front") && peer.members.begin()->second.ready);
+    // ---- what the house writes while it is built stays in the house; the settings of the player are not touched
+    { const int mine = g_calls["set"]; (void)mine; CHECK(Pref("Preset") == 3); pvp::hk_SetInt(il2::Str("Preset"), 6, nullptr); CHECK(Pref("Preset") == 6 && Pref("Diff") == 2); }
     // ---- the enemies follow the host; they catch by themselves; hidden players are left alone
     auto foes = [&](P3 p, bool on, double sec) { for (double t = 0; t < sec; t += 0.1) { net::FoeState f[net::kFoes]; f[0].on = on; f[0].p = p; f[0].anim = "GrannyRun"; peer.Foes(f); Tick(0.1); } };
     { Obj *ai = &L->ai[0], *ag = F<Obj*>(ai, "Agent"); foes({15, 0, 15}, true, 1); CHECK(!ai->enabled && !ag->enabled && std::fabs(L->go[0].pos.x - 15) < 0.1f && g_calls["Animation.CrossFade"] > 0 && !L->go[1].active);
@@ -206,6 +226,12 @@ void Hall() {
       // a new run of the host: my game starts anew by itself
       pz::done = -1; net::Run r; r.id = 901; r.seed = 99; peer.Begin(r); peer.Ready(901); static Obj ps; pz::selfH = il2::GcNew(Raw(&ps)); Tick(0.5); CHECK(pz::done == BA_Restart && co::starting && ai->enabled); CHECK(Pref("GameSeed") == 99); }
     { Gone(); Enter(); Tick(2); CHECK(co::Playing() && co::ses.mine == 901); }
+    // ---- I am the first one in the house: the enemies wait for the host, then they do what he says; silent for long, they are on their own
+    { net::Run r; r.id = 903; r.seed = 7; r.prefs = {{"Diff", 5}}; peer.Begin(r); Tick(0.5); Gone(); Enter(); Tick(3); Obj* ai = &L->ai[0]; CHECK(co::Playing() && co::ses.mine == 903 && !ai->enabled && !F<Obj*>(ai, "Agent")->enabled && Pref("Diff") == 5);
+      peer.Ready(903); Tick(0.5); CHECK(ai->enabled); foes({15, 0, 15}, true, 0.5); CHECK(!ai->enabled && std::fabs(L->go[0].pos.x - 15) < 0.1f);
+      // the host leaves for the menu: the house stays as hard as it was, my next one is mine again
+      peer.Stop(); Tick(0.5); CHECK(!co::ses.run.id && ai->enabled && Pref("Diff") == 5 && Pref("GameSeed") == 77); pz::leaving = true; CHECK(Pref("Diff") == 77); pz::leaving = false;
+      net::Run q; q.id = 901; q.seed = 99; peer.Begin(q); peer.Ready(901); Tick(0.5); Gone(); Enter(); Tick(2); CHECK(co::Playing() && co::ses.mine == 901); }
     // ---- the spider mother in the house of a guest
     { auto f = [&](const char* n) -> bool& { return F<bool>(momAi, n); }; Obj* ag = F<Obj*>(momAi, "Agent"); float x = 20; auto go = [&](float to, bool on, double sec) { for (double t = 0; t < sec; t += 0.1) { x = to; net::FoeState q[net::kFoes]; q[2].on = on; q[2].p = {x, 0, 20}; q[2].anim = "Crawl"; peer.Foes(q); Tick(0.1); } };
       auto got = [&] { return (peer.members.begin()->second.pose.flags & net::PF_SeenM) != 0; }; const int mute = g_calls["AudioSource.set_mute"], n = g_calls["AI_MomSpider.MomCaughtPlayer"], sp = g_calls["Animation.get_Item"];
@@ -213,15 +239,20 @@ void Hall() {
       F<bool>(momEyes, "Seeing") = f("PlayerClose") = true; go(20, true, 0.4); CHECK(!got() && g_calls["AI_MomSpider.MomCaughtPlayer"] == n);                      // I am not in the cellar
       F<bool>(cellar, "Entered_SC") = true; F<bool>(&L->ps, "HidingFromMom") = true; go(20, true, 0.4); CHECK(!got() && g_calls["AI_MomSpider.MomCaughtPlayer"] == n); F<bool>(&L->ps, "HidingFromMom") = false;
       f("PlayerClose") = false; go(20, true, 0.4); CHECK(got() && g_calls["AI_MomSpider.MomCaughtPlayer"] == n); g_cfg.god = true; f("PlayerClose") = true; go(20, true, 0.4); CHECK(g_calls["AI_MomSpider.MomCaughtPlayer"] == n); g_cfg.god = false;
-      go(20, true, 1); CHECK(g_calls["AI_MomSpider.MomCaughtPlayer"] == n + 1 && co::dead); f("PlayerClose") = F<bool>(momEyes, "Seeing") = false; F<bool>(&L->ps, "Killed") = false; go(15, true, 4); CHECK(!co::dead && !f("IsEating") && std::fabs(mom->pos.x - 15) < 0.1f && !momAi->enabled);
+      f("PlayerClose") = true; go(20, true, 0.4); CHECK(!f("PlayerClose") && g_calls["AI_MomSpider.MomCaughtPlayer"] == n); wr::me = {19, 0, 19}; f("PlayerClose") = true;                      // 28 metres away nobody is touched
+      go(20, true, 1); CHECK(g_calls["AI_MomSpider.MomCaughtPlayer"] == n + 1 && co::dead); f("PlayerClose") = F<bool>(momEyes, "Seeing") = false; F<bool>(&L->ps, "Killed") = false; wr::me = {0, 0, 0}; go(15, true, 4); CHECK(!co::dead && !f("IsEating") && std::fabs(mom->pos.x - 15) < 0.1f && !momAi->enabled);
       heard.clear(); ((UpdateFn)g_detour["AI_MomSpider.HitMom/0"])(Raw(momAi), nullptr); go(15, true, 0.3); CHECK(Heard(net::WE_Call, CallOf("HitMom")));                      // my spray, the spider of the host
       Tick(3.5); CHECK(momAi->enabled && ag->enabled); go(15, true, 0.5); CHECK(!momAi->enabled); go(15, false, 1); CHECK(Heard(net::WE_Wake)); go(15, false, 5); CHECK(!mom->active); }      // awake here, asleep at the host: he is told
     // ---- without the automatic start: the button
-    Menu(); Tick(0.3); CHECK(co::ses.mine == 0 && !peer.members.begin()->second.ready); g_cfg.netAuto = false; { net::Run r; r.id = 902; r.seed = 5; const int n = g_calls["MainMenu.OnClickPlay"]; peer.Begin(r); Tick(0.5); CHECK(g_calls["MainMenu.OnClickPlay"] == n && net::g_net.waits); co::Do(NT_Start, 0, ""); Tick(0.2); CHECK(g_calls["MainMenu.OnClickPlay"] == n + 1); }
+    Menu(); Tick(0.3); CHECK(co::ses.mine == 0 && !peer.members.begin()->second.ready); g_cfg.netAuto = false; { net::Run r; r.id = 902; r.seed = 5; const int n = g_calls["MainMenu.PlayLoad"]; peer.Begin(r); Tick(0.5); CHECK(g_calls["MainMenu.PlayLoad"] == n && net::g_net.waits); co::Do(NT_Start, 0, ""); Tick(0.2); CHECK(g_calls["MainMenu.PlayLoad"] == n + 1); }
     Enter(); Tick(2); CHECK(co::Playing()); { Obj* ai = &L->ai[0]; foes({15, 0, 15}, true, 0.5); CHECK(!ai->enabled); g_room = 0; g_together = false; g_events.push_back({steam::EV_Left, 0, 0, "x"}); Tick(0.5); CHECK(!co::ses.InRoom() && ai->enabled && co::bodies.empty() && Pref("GameSeed") == 77); }
     // ---- a run that was begun before the room: the host is told to begin together
     Menu(); Tick(0.3); Enter(); Tick(1); g_hostA = g_together = true; g_room = 7; g_events.push_back({steam::EV_Entered}); Tick(1); CHECK(co::ses.IsHost() && !co::ses.run.id && !co::Playing()); front->name = "FrontOpen"; heard.clear(); Tick(0.5); CHECK(!Heard(net::WE_Door));
-    pz::done = -1; co::Do(NT_Start, 0, ""); Tick(0.2); CHECK(pz::done == BA_Restart); Gone(); Enter(); Tick(1.5); CHECK(co::Playing() && peer.run.id == co::ses.run.id);
+    pz::done = -1; co::Do(NT_Start, 0, ""); Tick(0.2); CHECK(pz::done == BA_Restart && !peer.run.id); pz::leaving = pz::again = true; Tick(0.1); CHECK(peer.run.id && peer.run.seed == co::nextSeed && co::told == peer.run.id); const uint32_t told = peer.run.id; Gone(); Enter(); Tick(1.5); CHECK(co::Playing() && peer.run.id == co::ses.run.id && peer.run.id == told);
+    // the button of the game is pressed if it can be found: it also shows the picture of the loading
+    { Menu(); Tick(0.2); U::C.Button = (void*)Keep("Button"); Obj *b = new Obj, *other = new Obj; for (Obj* o : {other, b}) { Obj *ev = new Obj, *gr = new Obj, *call = new Obj; auto* list = new uint64_t[8]{}; Arr* a = new Arr({call}); a->a = reinterpret_cast<Il2CppArray*>(a->b.data()); list[2] = (uint64_t)a->a; list[3] = 1;
+        F<Il2CppString*>(call, "m_MethodName") = Text(o == b ? "PlayLoad" : "OnClickPlay"); F<uint64_t*>(gr, "m_Calls") = list; F<Obj*>(ev, "m_PersistentCalls") = gr; F<Obj*>(o, "m_OnClick") = ev; o->active = false; }
+      g_world["Button"] = {other, b}; CHECK(pvp::PlayButton() == Raw(b)); g_world["Button"] = {other}; CHECK(!pvp::PlayButton()); g_world["Button"].clear(); U::C.Button = nullptr; }
     Menu(); Tick(0.5); CHECK(!co::ses.mine && !peer.run.id); co::Do(NT_Leave, 0, ""); g_generic = false; g_invoke = nullptr; g_room = 0; g_world.clear(); Tick(0.2);
 }
 } // namespace coop

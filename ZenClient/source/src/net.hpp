@@ -14,7 +14,7 @@
 namespace net {
 using world::P3;
 using Id = uint64_t;
-inline constexpr int kProto = 4;                               // another number: the two clients do not understand each other
+inline constexpr int kProto = 5;                               // another number: the two clients do not understand each other
 inline constexpr int kMostPlayers = 4;
 inline constexpr int kFoes = 3;                                 // Granny, Grandpa, the spider mother
 
