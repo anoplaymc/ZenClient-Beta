@@ -43,8 +43,22 @@ int main(int argc, char** argv) {
     CHECK(LookText(true) == mine); std::string t; CHECK(ReadText(file, t) && t == mine);
     // own looks
     g_look.image = "C:\\pic.png"; ApplyStyle(6); const std::string six = LookText(true);
-    CHECK(!Exists(SlotPath(2)) && SaveSlot(2) && Exists(SlotPath(2)));
-    ApplyStyle(0); CHECK(ReadText(SlotPath(2), t) && TakeLook(t) && LookText(true) == six);
+    CHECK(!Exists(CfgPath("Вид 3")) && SaveCfg("Вид 3") && Exists(CfgDir() + L"look3.ini"));       // a place of 3.0.7
+    ApplyStyle(0); CHECK(UseCfg("Вид 3") && LookText(true) == six);
+    // configs with names
+    CHECK(CfgSafe("  a<b>:c/..\\d?*  ") == "abc..d" && CfgSafe("...") == "" && CfgSafe(" ") == "" && CfgSafe("con") == "_con" && CfgSafe("com1.x") == "_com1.x" && CfgSafe("Мой вид 1") == "Мой вид 1" && Wide(CfgSafe(std::string(300, 'x'))).size() == 40);
+    CHECK(SaveCfg("Ночь") && g_cfgs.size() == 2 && g_cfgs[0].name == "Вид 3" && g_cfgs[1].name == "Ночь" && g_cfgs[1].text == six && LookText(true) == six);
+    ApplyStyle(3); g_look.news = false; g_look.middle = true; g_look.midLow = true; const std::string three = LookText(true); CHECK(SaveCfg("День") && g_cfgs.size() == 3);
+    CHECK(UseCfg("Ночь") && LookText(true) == six && UseCfg("День") && LookText(true) == three && g_look.middle && g_look.midLow);
+    CHECK(FreeCfg("День") == "День (2)" && FreeCfg("Утро") == "Утро");
+    WriteText(CfgDir() + L"плохой.ini", "это не конфиг"); ReadCfgs(); CHECK(g_cfgs.size() == 4 && g_cfgs[3].name == "плохой" && g_cfgs[3].text.empty() && !UseCfg("плохой") && LookText(true) == three && DeleteCfg("плохой") && g_cfgs.size() == 3);
+    CHECK(DeleteCfg("День") && !DeleteCfg("День") && !UseCfg("День") && g_cfgs.size() == 2);
+    // to a friend and back: the path of the picture stays at home
+    const std::wstring out = g_dir + L"Другу.ini"; CHECK(ExportCfg(out) && ReadText(out, t) && t.find("pic.png") == std::string::npos);
+    ApplyStyle(1); CHECK(ImportCfg(out) == "Другу" && LookText(true) == three && ImportCfg(out) == "Другу (2)" && g_cfgs.size() == 4);
+    WriteText(out, "hello"); CHECK(ImportCfg(out).empty() && g_cfgs.size() == 4 && ImportCfg(g_dir + L"нет.ini").empty());
+    for (int i = 0; i < IM_ARRAYSIZE(kStyles); ++i) { ApplyStyle(i); CHECK(g_look.middle && !g_look.news); }
+    TakeLook(six);
     // the clipboard: without the path of the picture, the own one stays
     t = std::string(kClipHead) + "\n" + LookText(false); CHECK(t.find("pic.png") == std::string::npos); ApplyStyle(1); CHECK(TakeLook(t) && LookText(true) == six);
     for (const char* bad : {"", "hello", "a=b\nc=d", "=", "\n\n\n", "background"}) CHECK(!TakeLook(bad) && LookText(true) == six);

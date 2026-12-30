@@ -35,6 +35,7 @@ struct Look {
     float btn2[3] = {0.35f, 0.45f, 1.f};
     int icon = 0;                   // 0 play, 1 lightning, 2 door, 3 arrows, 4 none
     bool left = false;              // start button and channels on the left
+    bool middle = false, midLow = false;     // in the middle (only while the news are hidden); at the bottom of it
     bool news = true, pills = true, motion = true;
     bool pillVer = true, pillChan = true, pillSys = true, pillTime = false, tagShow = true;
     int logo = 0;                   // in place of the letter Z: 0 colours of the picture, 1 accent, 2 a plain letter
@@ -74,7 +75,9 @@ const LookKey kLook[] = {
     {"head", 'i', &g_look.head, 0, 2}, {"title_fx", 'i', &g_look.titleFx, 0, 3}, {"title_size", 'f', &g_look.titleSize, 0.6f, 1.2f}, {"own_text", 'b', &g_look.ownText, 0, 1}, {"text_color", 'c', g_look.text, 0, 1},
     {"font", 'i', &g_look.font, 0, 7}, {"intro", 'i', &g_look.intro, 0, 2}, {"window_w", 'f', &g_look.winW, 860, 1280}, {"window_h", 'f', &g_look.winH, 500, 760}, {"sub", 's', &g_look.sub, 0, 120}, {"note", 's', &g_look.note, 0, 380},
     // since 3.2.2
-    {"logo", 'i', &g_look.logo, 0, 2}, {"logo_glow", 'f', &g_look.logoGlow, 0, 2}};
+    {"logo", 'i', &g_look.logo, 0, 2}, {"logo_glow", 'f', &g_look.logoGlow, 0, 2},
+    // since 3.2.2.1
+    {"middle", 'b', &g_look.middle, 0, 1}, {"middle_low", 'b', &g_look.midLow, 0, 1}};
 
 struct FontDef { const char *name, *body, *semi, *bold; };      // files of Windows; Inter comes with the client
 const FontDef kFonts[] = {{"Inter", "", "", ""}, {"Segoe UI", "segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"}, {"Trebuchet", "trebuc.ttf", "trebucbd.ttf", "trebucbd.ttf"}, {"Verdana", "verdana.ttf", "verdanab.ttf", "verdanab.ttf"},
@@ -389,23 +392,31 @@ ImVec2 RowBegin(const char* name) {
 }
 void RowEnd(ImVec2 p) { ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + kRow)); ImGui::Dummy(ImVec2(1, 0)); }
 
-bool Segments(const char* id, ImVec2 p, float w, float h, int* v, std::initializer_list<const char*> names) {
+bool Segments(const char* id, ImVec2 p, float w, float h, int* v, std::initializer_list<const char*> names, bool fit = false) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    float cw = w / names.size();
+    std::vector<float> at0{0.f};             // where every part begins; "fit": the widths follow the words
+    float words = 0, k = 1;
+    for (const char* n : names) words += TS(F_Small, n).x;
+    const float extra = (w - words) / names.size();
+    if (fit && extra < 6) k = std::max(0.5f, (w - 6 * names.size()) / words);
+    for (const char* n : names) at0.push_back(at0.back() + (fit ? TS(F_Small, n).x * k + (w - words * k) / names.size() : w / names.size()));
     bool changed = false;
     ImGui::PushID(id);
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), Fade(Well(0.32f), g_alpha), 9);
     float at = Anim(ImGui::GetID("at"), (float)*v, 18.f);
-    dl->AddRectFilled(ImVec2(p.x + at * cw + 2, p.y + 2), ImVec2(p.x + (at + 1) * cw - 2, p.y + h - 2), Fade(Accent(0.9f), g_alpha), 7);
+    const int a0 = std::clamp((int)at, 0, (int)names.size() - 1), a1 = std::min(a0 + 1, (int)names.size() - 1);
+    const float af = std::clamp(at - a0, 0.f, 1.f);
+    dl->AddRectFilled(ImVec2(p.x + at0[a0] + (at0[a1] - at0[a0]) * af + 2, p.y + 2), ImVec2(p.x + at0[a0 + 1] + (at0[a1 + 1] - at0[a0 + 1]) * af - 2, p.y + h - 2), Fade(Accent(0.9f), g_alpha), 7);
     int i = 0;
     for (const char* n : names) {
-        ImGui::SetCursorScreenPos(ImVec2(p.x + i * cw, p.y));
+        const float cx = p.x + at0[i], cw = at0[i + 1] - at0[i];
+        ImGui::SetCursorScreenPos(ImVec2(cx, p.y));
         ImGui::PushID(i);
         if (ImGui::InvisibleButton("##s", ImVec2(cw, h)) && *v != i) { *v = i; changed = true; }
         bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         ImVec2 ts = TS(F_Small, n);
-        Tx(dl, F_Small, ImVec2(p.x + i * cw + (cw - ts.x) * 0.5f, p.y + (h - ts.y) * 0.5f), *v == i ? OnAccent() : hov ? RGBA(240, 242, 246) : RGBA(160, 166, 178), n);
+        dl->AddText(F_Small, F_Small->FontSize * k, ImVec2(cx + (cw - ts.x * k) * 0.5f, p.y + (h - ts.y * k) * 0.5f), Fade(Ink(*v == i ? OnAccent() : hov ? RGBA(240, 242, 246) : RGBA(160, 166, 178)), g_alpha), n);
         ++i;
     }
     ImGui::PopID();
@@ -481,10 +492,11 @@ bool PlainButton(const char* name, ImVec2 p, ImVec2 size, bool on = false) {
     ImGui::SetCursorScreenPos(p);
     bool c = ImGui::InvisibleButton(name, size);
     float ht = Anim(ImGui::GetID(name), ImGui::IsItemHovered() ? 1.f : 0.f, 16.f);
-    ImVec2 b(p.x + size.x, p.y + size.y), ts = TS(F_Small, name);
+    const std::string shown(name, strstr(name, "##") ? strstr(name, "##") - name : strlen(name));
+    ImVec2 b(p.x + size.x, p.y + size.y), ts = TS(F_Small, shown.c_str());
     dl->AddRectFilled(p, b, Fade(on ? Accent(0.22f) : Soft(0.06f + 0.06f * ht), g_alpha), 9);
     dl->AddRect(p, b, Fade(Lerp(Soft(0.08f), Accent(0.6f), on ? 1.f : ht), g_alpha), 9);
-    Tx(dl, F_Small, ImVec2(p.x + (size.x - ts.x) * 0.5f, p.y + (size.y - ts.y) * 0.5f), RGBA(230, 233, 240), name);
+    Tx(dl, F_Small, ImVec2(p.x + (size.x - ts.x) * 0.5f, p.y + (size.y - ts.y) * 0.5f), RGBA(230, 233, 240), shown.c_str());
     return c;
 }
 
@@ -524,7 +536,7 @@ const char* const kStyles[] = {"Стандарт", "Океан", "Закат", "
 Look Fresh() {
     Look d;
     const Look& o = g_look;
-    d.image = o.image; d.zoom = o.zoom; d.imgX = o.imgX; d.imgY = o.imgY; d.left = o.left; d.news = o.news; d.pills = o.pills; d.pillVer = o.pillVer; d.pillChan = o.pillChan; d.pillSys = o.pillSys; d.pillTime = o.pillTime; d.tagShow = o.tagShow;
+    d.image = o.image; d.zoom = o.zoom; d.imgX = o.imgX; d.imgY = o.imgY; d.left = o.left; d.middle = o.middle; d.midLow = o.midLow; d.news = o.news; d.pills = o.pills; d.pillVer = o.pillVer; d.pillChan = o.pillChan; d.pillSys = o.pillSys; d.pillTime = o.pillTime; d.tagShow = o.tagShow;
     d.tag = o.tag; d.title1 = o.title1; d.title2 = o.title2; d.play = o.play; d.sub = o.sub; d.note = o.note; d.head = o.head; d.logo = o.logo; d.logoGlow = o.logoGlow; d.titleSize = o.titleSize; d.font = o.font; d.intro = o.intro; d.winW = o.winW; d.winH = o.winH;
     d.btnH = o.btnH; d.colW = o.colW; d.btnSub = o.btnSub; d.btnCenter = o.btnCenter; d.icon = o.icon; d.parallax = o.parallax;
     return d;
@@ -574,18 +586,34 @@ void RandomLook() {
     LookChanged();
 }
 
-// ---- own looks: four places and the clipboard
-const int kSlots = 4;
-int g_slotAsk = -1;                 // "replace?" is shown there
-float g_slotAskAt = 0;
+// ---- configs of the launcher: files with names, the clipboard. The four places of 3.0.7 are look1..4.ini, shown as "Вид 1".."Вид 4".
+struct LookCfg { std::string name, text; };
+std::vector<LookCfg> g_cfgs;
+bool g_cfgsRead = false;
+std::string g_cfgName;              // typed by the user
+int g_cfgAsk = -1;                  // "sure?": 0 save under the name, 10 + 2 i replace, 11 + 2 i delete
+float g_cfgAskAt = 0;
 std::string g_lookNote;             // the answer to the last button
-bool g_slot[kSlots]; bool g_slotsRead = false;
-std::wstring SlotPath(int i) { return g_dir + L"ZenClient\\configs\\launcher\\look" + std::to_wstring(i + 1) + L".ini"; }
 const char kClipHead[] = "ZenClient launcher look";
-bool SaveSlot(int i) {
-    CreateDirectoryW((g_dir + L"ZenClient\\configs").c_str(), nullptr);
-    CreateDirectoryW((g_dir + L"ZenClient\\configs\\launcher").c_str(), nullptr);
-    return WriteText(SlotPath(i), LookText(true));
+std::wstring CfgDir() { return g_dir + L"ZenClient\\configs\\launcher\\"; }
+// A name that can be a file of Windows; empty when nothing is left of it.
+std::string CfgSafe(const std::string& name) {
+    std::wstring w;
+    for (wchar_t c : Wide(name)) if (c >= 32 && c != 127 && !wcschr(L"<>:\"/\\|?*", c)) w += c;
+    if (w.size() > 40) w.resize(40);
+    if (!w.empty() && w.back() >= 0xD800 && w.back() < 0xDC00) w.pop_back();       // half of a sign
+    while (!w.empty() && (w.back() == L' ' || w.back() == L'.')) w.pop_back();
+    while (!w.empty() && w.front() == L' ') w.erase(0, 1);
+    std::wstring base = w.substr(0, w.find(L'.'));
+    for (wchar_t& c : base) c = towupper(c);
+    static const wchar_t* const taken[] = {L"CON", L"PRN", L"AUX", L"NUL"};
+    for (auto t : taken) if (base == t) w = L"_" + w;
+    if (base.size() == 4 && (base.compare(0, 3, L"COM") == 0 || base.compare(0, 3, L"LPT") == 0) && iswdigit(base[3])) w = L"_" + w;
+    return w.empty() ? "" : Utf8(w);
+}
+std::wstring CfgPath(const std::string& name) {
+    for (int i = 1; i <= 4; ++i) if (name == "Вид " + std::to_string(i)) return CfgDir() + L"look" + std::to_wstring(i) + L".ini";
+    return CfgDir() + Wide(name) + L".ini";
 }
 bool TakeLook(const std::string& t) {       // a whole look; what it does not name gets the standard value
     const Look was = g_look;
@@ -594,6 +622,70 @@ bool TakeLook(const std::string& t) {       // a whole look; what it does not na
     if (ReadLook(t) < 5) { g_look = was; return false; }
     LookChanged();
     return true;
+}
+void ReadCfgs() {
+    g_cfgsRead = true;
+    g_cfgs.clear();
+    const Look was = g_look;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((CfgDir() + L"*.ini").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        std::wstring f = fd.cFileName;
+        LookCfg c;
+        std::string t;
+        if (!ReadText(CfgDir() + f, t)) continue;
+        g_look = Look();
+        if (ReadLook(t) >= 5) c.text = LookText(true);       // as this version writes it: to see which one is on. Empty = damaged
+        f.resize(f.size() - 4);
+        c.name = Utf8(f);
+        for (int i = 1; i <= 4; ++i) if (_wcsicmp(f.c_str(), (L"look" + std::to_wstring(i)).c_str()) == 0) c.name = "Вид " + std::to_string(i);
+        g_cfgs.push_back(c);
+    } while (g_cfgs.size() < 200 && FindNextFileW(h, &fd));
+    FindClose(h);
+    g_look = was;
+    std::sort(g_cfgs.begin(), g_cfgs.end(), [](const LookCfg& a, const LookCfg& b) { return _wcsicmp(Wide(a.name).c_str(), Wide(b.name).c_str()) < 0; });
+}
+bool SaveCfg(const std::string& name) {
+    CreateDirectoryW((g_dir + L"ZenClient\\configs").c_str(), nullptr);
+    CreateDirectoryW((g_dir + L"ZenClient\\configs\\launcher").c_str(), nullptr);
+    const bool ok = WriteText(CfgPath(name), LookText(true));
+    ReadCfgs();
+    return ok;
+}
+bool UseCfg(const std::string& name) { std::string t; return ReadText(CfgPath(name), t) && TakeLook(t); }
+bool DeleteCfg(const std::string& name) { const bool ok = DeleteFileW(CfgPath(name).c_str()) != 0; ReadCfgs(); return ok; }
+std::string FreeCfg(const std::string& base) {        // a name nobody has yet
+    if (!Exists(CfgPath(base))) return base;
+    for (int i = 2;; ++i) if (std::string n = base + " (" + std::to_string(i) + ")"; !Exists(CfgPath(n))) return n;
+}
+// Another file: to give it to a friend, so without the path of the picture.
+bool ExportCfg(const std::wstring& path) { return WriteText(path, std::string(kClipHead) + "\n" + LookText(false)); }
+// Becomes one of the configs and is switched on. Returns its name, empty = not a look of the launcher.
+std::string ImportCfg(const std::wstring& path) {
+    std::string t;
+    if (!ReadText(path, t) || !TakeLook(t)) return "";
+    std::wstring f = path.substr(path.find_last_of(L"\\/") + 1);
+    f = f.substr(0, f.rfind(L'.'));
+    std::string n = CfgSafe(Utf8(f));
+    n = FreeCfg(n.empty() ? "Импорт" : n);
+    return SaveCfg(n) ? n : "";
+}
+std::wstring AskFile(bool save) {
+    wchar_t p[1024] = L"";
+    if (save) wcsncpy(p, Wide(CfgSafe(g_cfgName).empty() ? "Мой лаунчер" : CfgSafe(g_cfgName)).c_str(), 1000);
+    OPENFILENAMEW o{};
+    o.lStructSize = sizeof o; o.hwndOwner = g_hwnd; o.lpstrFile = p; o.nMaxFile = 1023; o.lpstrDefExt = L"ini";
+    o.lpstrFilter = L"Конфиг лаунчера\0*.ini\0Все файлы\0*.*\0";
+    o.lpstrTitle = save ? L"Сохранить конфиг лаунчера" : L"Открыть конфиг лаунчера";
+    o.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
+    return (save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)) ? p : L"";
+}
+bool Sure(int id) {                 // the first press asks, the second one does it
+    if (g_cfgAsk == id) { g_cfgAsk = -1; return true; }
+    g_cfgAsk = id; g_cfgAskAt = g_time;
+    return false;
 }
 
 void LookPanel(ImVec2 a, ImVec2 b) {
@@ -604,7 +696,7 @@ void LookPanel(ImVec2 a, ImVec2 b) {
     if (ImGui::InvisibleButton("##lookx", ImVec2(30, 28))) g_lookOpen = false;
     Cross(dl, ImVec2(x.x + 15, x.y + 14), 4.5f, Fade(Ink(ImGui::IsItemHovered() ? RGBA(245, 245, 245) : RGBA(150, 156, 168)), g_alpha), 1.6f);
     if ((!g_lookBack.empty() || g_lookDirty > 0) && PlainButton("Шаг назад", ImVec2(b.x - 134, a.y + 9), ImVec2(86, 26))) LookUndo();
-    if (Segments("tabs", ImVec2(a.x + 12, a.y + 42), b.x - a.x - 24, 32, &g_lookTab, {"Стили", "Фон", "Частицы", "Панели", "Кнопка", "Шапка", "Окно"})) g_lookNote.clear();
+    if (Segments("tabs", ImVec2(a.x + 12, a.y + 42), b.x - a.x - 24, 32, &g_lookTab, {"Стили", "Фон", "Частицы", "Панели", "Кнопка", "Шапка", "Окно", "Конфиги"}, true)) { g_lookNote.clear(); g_cfgAsk = -1; }
     ImGui::SetCursorScreenPos(ImVec2(a.x + 16, a.y + 82));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_FrameBg, Well(0.32f));
@@ -643,27 +735,44 @@ void LookPanel(ImVec2 a, ImVec2 b) {
         if (l.rainbow) SliderRow("Скорость радуги", &l.rainbowSpeed, 0.1f, 5, "%.1fx");
         ToggleRow("Свой цвет текста", &l.ownText);
         if (l.ownText) ColorRow("Текст", l.text);
-        Caption("МОИ ВИДЫ");
-        if (!g_slotsRead) { g_slotsRead = true; for (int i = 0; i < kSlots; ++i) g_slot[i] = Exists(SlotPath(i)); }
-        if (g_slotAsk >= 0 && g_time - g_slotAskAt > 4) g_slotAsk = -1;
-        for (int i = 0; i < kSlots; ++i) {
-            char nm[48];
-            snprintf(nm, sizeof nm, g_slot[i] ? "Вид %d" : "Вид %d — пусто", i + 1);
-            ImVec2 q = RowBegin(nm);
-            const float bw = (w - kName - 8) * 0.5f;
+        break;
+    }
+    case 7: {
+        if (!g_cfgsRead) ReadCfgs();
+        if (g_cfgAsk >= 0 && g_time - g_cfgAskAt > 4) g_cfgAsk = -1;
+        TextRow("Название", &g_cfgName, 80);
+        const std::string safe = CfgSafe(g_cfgName);
+        if (int r = pair(g_cfgAsk == 0 ? "Такой уже есть. Заменить?" : "Сохранить как новый", "Сбросить всё"); r == 1) {
+            const std::string n = safe.empty() ? FreeCfg("Мой конфиг") : safe;
+            if (!Exists(CfgPath(n)) || Sure(0)) { g_lookNote = SaveCfg(n) ? "Сохранён конфиг «" + n + "»" : "Не удалось записать файл"; g_cfgName.clear(); }
+        } else if (r == 2) { g_look = Look(); g_picPath.clear(); LookChanged(); g_lookNote = "Сброшено. «Шаг назад» вернёт"; }
+        Caption(g_cfgs.empty() ? "СОХРАНЁННЫХ КОНФИГОВ ПОКА НЕТ" : "СОХРАНЁННЫЕ КОНФИГИ");
+        const std::string now = LookText(true);
+        for (int i = 0; i < (int)g_cfgs.size(); ++i) {
+            const std::string n = g_cfgs[i].name;
+            const bool on = g_cfgs[i].text == now, broken = g_cfgs[i].text.empty();
+            ImVec2 q = ImGui::GetCursorScreenPos();
+            ImDrawList* rl = ImGui::GetWindowDrawList();
+            const float b1 = q.x + w - 254;
+            rl->PushClipRect(q, ImVec2(b1 - 6, q.y + kRow), true);
+            Tx(rl, F_Item, ImVec2(q.x + 4, q.y + (kRow - F_Item->FontSize) * 0.5f), broken ? RGBA(255, 140, 150) : on ? Accent() : RGBA(222, 226, 234), n.c_str());
+            rl->PopClipRect();
             ImGui::PushID(i);
-            if (g_slot[i] && PlainButton("Включить", ImVec2(q.x + kName, q.y + 3), ImVec2(bw, 30))) {
-                std::string t;
-                g_lookNote = ReadText(SlotPath(i), t) && TakeLook(t) ? "Вид включён" : "Файл вида повреждён";
-            }
-            if (PlainButton(g_slotAsk == i ? "Заменить?" : "Сохранить", ImVec2(q.x + kName + bw + 8, q.y + 3), ImVec2(bw, 30), g_slotAsk == i)) {
-                if (g_slot[i] && g_slotAsk != i) { g_slotAsk = i; g_slotAskAt = g_time; }
-                else { g_slotAsk = -1; bool ok = SaveSlot(i); g_slot[i] = g_slot[i] || ok; g_lookNote = ok ? "Вид сохранён" : "Не удалось записать файл"; }
-            }
+            bool changed = false;
+            if (!broken && PlainButton(on ? "Включён" : "Включить", ImVec2(b1, q.y + 3), ImVec2(80, 30), on) && !on) { g_lookNote = UseCfg(n) ? "Включён конфиг «" + n + "»" : "Файл конфига повреждён"; }
+            if (PlainButton(g_cfgAsk == 10 + i * 2 ? "Точно?##r" : "Заменить", ImVec2(b1 + 86, q.y + 3), ImVec2(82, 30), g_cfgAsk == 10 + i * 2) && Sure(10 + i * 2)) { g_lookNote = SaveCfg(n) ? "Конфиг «" + n + "» обновлён" : "Не удалось записать файл"; changed = true; }
+            if (!changed && PlainButton(g_cfgAsk == 11 + i * 2 ? "Точно?##d" : "Удалить", ImVec2(b1 + 174, q.y + 3), ImVec2(80, 30), g_cfgAsk == 11 + i * 2) && Sure(11 + i * 2)) { g_lookNote = DeleteCfg(n) ? "Конфиг «" + n + "» удалён" : "Не удалось удалить файл"; changed = true; }
             ImGui::PopID();
             RowEnd(q);
+            if (changed) break;                              // the list is another one now
         }
-        if (int r = pair("Скопировать вид", "Вставить вид"); r == 1) {     // the path of the picture is private: not copied
+        Caption("ПОДЕЛИТЬСЯ");
+        if (int r = pair("Экспорт в файл", "Импорт из файла"); r == 1) {
+            if (const std::wstring f = AskFile(true); !f.empty()) g_lookNote = ExportCfg(f) ? "Файл сохранён, можно отправить другу" : "Не удалось записать файл";
+        } else if (r == 2) {
+            if (const std::wstring f = AskFile(false); !f.empty()) { const std::string n = ImportCfg(f); g_lookNote = n.empty() ? "Это не конфиг лаунчера" : "Включён конфиг «" + n + "»"; }
+        }
+        if (int r = pair("Скопировать", "Вставить"); r == 1) {     // the path of the picture is private: not copied
             ImGui::SetClipboardText((std::string(kClipHead) + "\n" + LookText(false)).c_str());
             g_lookNote = "Скопировано, можно отправить другу";
         } else if (r == 2) {
@@ -726,6 +835,23 @@ void LookPanel(ImVec2 a, ImVec2 b) {
     case 4: {
         static const char* const kinds[] = {"Заливка", "Градиент", "Контур", "Стекло", "Неон", "Плоская"};
         static const char* const icons[] = {"Треугольник", "Молния", "Дверь", "Стрелки", "Без значка"};
+        const int was = l.middle && !l.news ? 1 : l.left ? 0 : 2;
+        int side = was;
+        SegRow("Место", &side, {"Слева", "Центр", "Справа"});
+        if (side == 1 && l.news) g_lookNote = "Сначала скройте «Что нового»";
+        else if (side != was) { l.middle = side == 1; if (side != 1) l.left = side == 0; }
+        if (l.news) {
+            ImVec2 p = RowBegin("Центр — без «Что нового»");
+            if (PlainButton("Скрыть", ImVec2(p.x + w - 110, p.y + 3), ImVec2(110, 30))) { l.news = false; l.middle = true; LookChanged(); g_lookNote = "«Что нового» скрыто, кнопка в центре"; }
+            RowEnd(p);
+        } else if (l.middle) {
+            int low = l.midLow;
+            SegRow("По высоте", &low, {"Посередине", "Внизу"});
+            l.midLow = low != 0;
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            Tx(ImGui::GetWindowDrawList(), F_Small, ImVec2(p.x + 4, p.y + 8), RGBA(150, 156, 168), "Кнопка встанет в центр, когда закроете эту панель.");
+            RowEnd(p);
+        }
         TextRow("Надпись", &l.play, 72);
         ToggleRow("Строка под надписью", &l.btnSub);
         if (l.btnSub) TextRow("Свой текст строки", &l.sub, 120);
@@ -740,9 +866,6 @@ void LookPanel(ImVec2 a, ImVec2 b) {
         if (l.btnOwnRadius) SliderRow("Скругление", &l.btnRadius, 0, 48, "%.0f px");
         SliderRow("Высота", &l.btnH, 60, 96, "%.0f px");
         SliderRow("Ширина столбца", &l.colW, 260, 380, "%.0f px");
-        int side = l.left ? 0 : 1;
-        SegRow("Сторона", &side, {"Слева", "Справа"});
-        l.left = side == 0;
         break;
     }
     case 5:

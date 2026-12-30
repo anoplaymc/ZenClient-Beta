@@ -486,7 +486,12 @@ void DrawUi() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     g_alpha = e;
     const float M = 36, colW = std::min(g_look.colW, disp.x - 3 * M - 430), slide = g_look.intro == 0 ? (1 - e) * 24 : 0.f, lx = M - slide;
-    const float rx = g_look.left ? lx : disp.x - M - colW + slide;                  // the column with the button
+    // In the middle only while there is no card: the news are hidden, nothing to install, the settings of the look are closed.
+    const bool middle = g_look.middle && !g_look.news && !g_lookOpen && !u.found;
+    static float midAt = -1.f;
+    midAt = midAt < 0 || g_look.intro == 2 ? (middle ? 1.f : 0.f) : Approach(midAt, middle ? 1.f : 0.f, 9.f);
+    const float side = g_look.left ? lx : disp.x - M - colW + slide;
+    const float rx = side + ((disp.x - colW) * 0.5f - side) * midAt;                  // the column with the button
     const float nx = g_look.left ? M * 2 + colW + slide : lx;                         // the card
 
     // ---- title bar
@@ -605,7 +610,9 @@ void DrawUi() {
     }
 
     // ---- at the bottom: the list and the start button
-    const float playH = g_look.btnH, playY = disp.y - M - playH, listH = 50, listY = playY - 12 - listH;
+    const float playH = g_look.btnH, listH = 50, low = disp.y - M - playH, top = g_look.pills ? 206.f : 176.f;
+    const float half = std::min(low, top + (disp.y - M - top - playH - 12 - listH) * 0.5f + listH + 12);
+    const float playY = g_look.midLow ? low : low + (half - low) * midAt, listY = playY - 12 - listH;
     ChannelList(ImVec2(rx, listY), ImVec2(colW, listH), u, busy || updating);
     if (u.required) {
         // takes the place of the start button until the update is installed
@@ -714,7 +721,7 @@ void DevTick() {
                 if (sscanf(line, "type %f %n", &t, &n) == 1) { std::string s = line + n; while (!s.empty() && (unsigned char)s.back() < 32) s.pop_back(); g_devInput.push_back({t, ImVec2(), s, 0}); }
                 if (sscanf(line, "zen %f", &t) == 1) g_devLaunchAt = t;
                 if (sscanf(line, "list %f", &t) == 1) g_devListAt = t;
-                if (sscanf(line, "look %d %f", &n, &t) == 2) { g_devLookAt = t; g_lookTab = std::clamp(n, 0, 6); }
+                if (sscanf(line, "look %d %f", &n, &t) == 2) { g_devLookAt = t; g_lookTab = std::clamp(n, 0, 7); }
                 if (sscanf(line, "stable %f", &t) == 1) g_devChannelAt[0] = t;
                 if (sscanf(line, "beta %f", &t) == 1) g_devChannelAt[1] = t;
                 if (sscanf(line, "classic %f", &t) == 1) g_devChannelAt[2] = t;
