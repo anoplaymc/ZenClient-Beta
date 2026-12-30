@@ -910,6 +910,7 @@ void NativeStart(bool byHand) {
 // "are you sure" windows. Only controls of the open screen are collected: the same scene is full of other
 // buttons (beds, car, door hints...). Everything runs right after Paused.Update, so a press made here is never
 // seen together with the Escape of the same frame.
+namespace co { bool HostOnly(); void Refused(); }      // I am a guest in the house of the host: it is not mine to begin anew
 namespace pz {
 enum Screen { SC_Menu = 0, SC_Keys, SC_Restart, SC_Quit, SC_Count };
 const char* const kRootField[SC_Count] = {"pauseMenu", "KeyBindMenu", "ResMenu", "EscMenu"};
@@ -1010,11 +1011,13 @@ void Collect(Il2CppObject* self, int sc) {
         UiElem e{};
         if (!U::Enabled(s) || !ReadElem(s, e)) continue;
         std::string go = U::Name(U::GameObjectOf(s));
-        int order = 100 + i;
+        int order = 100 + i; bool locked = false;
         for (int k = 0; k < (int)std::size(kKnown); ++k) {
             if (kKnown[k].screen != sc || go != kKnown[k].go) continue;
             order = k;
             if (kKnown[k].label) e.label = kKnown[k].label;
+            locked = sc == SC_Menu && go == "RestartB" && co::HostOnly();
+            if (locked) e.label = "Заново начинает только хост";
             e.primary = kKnown[k].primary; e.back = kKnown[k].back;
         }
         if (sc == SC_Keys && go == "KeyCodeModified") {
@@ -1025,7 +1028,7 @@ void Collect(Il2CppObject* self, int sc) {
             if (keyWait && e.note.rfind("Press", 0) == 0) e.note = "…";
         }
         if (e.label.empty()) { e.label = CleanLabel(U::LabelFor(s)); if (e.label.empty()) e.label = Prettify(go); }
-        e.enabled = U::Interactable(s);
+        e.enabled = U::Interactable(s) && !locked;
         e.group = groups[sc];
         e.id = reinterpret_cast<uintptr_t>(s);
         e.handle = il2::GcNew(s);
@@ -1054,6 +1057,7 @@ void Collect(Il2CppObject* self, int sc) {
 void Do(int act) {
     Il2CppObject* self = il2::GcGet(selfH);
     if (!il2::Alive(self) || leaving) return;
+    if (act == BA_Restart && co::HostOnly()) { co::Refused(); return; }
     int sc = OpenScreen(self);
     const MethodInfo* m = act == BA_Restart ? m_Restart : act == BA_ToMenu ? m_ToMenu : sc < 0 ? m_Pause : sc == SC_Menu ? m_Resume : nullptr;
     if (!m) return;                      // inside "Rebind Keys" or a question: Escape does nothing there either

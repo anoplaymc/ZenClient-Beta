@@ -244,6 +244,12 @@ void Hall() {
       // the host leaves for the menu: the house stays as hard as it was, my next one is mine again
       peer.Stop(); Tick(0.5); CHECK(!co::ses.run.id && ai->enabled && Pref("Diff") == 5 && Pref("GameSeed") == 77); pz::leaving = true; CHECK(Pref("Diff") == 77); pz::leaving = false;
       net::Run q; q.id = 901; q.seed = 99; peer.Begin(q); peer.Ready(901); Tick(0.5); Gone(); Enter(); Tick(2); CHECK(co::Playing() && co::ses.mine == 901); }
+    // ---- the house is the host's: a guest cannot begin it anew, neither by the game's own way nor by a mode; the host's new run still takes me along
+    { auto restart = [] { ((UpdateFn)g_detour["Paused.RestartP/0"])(nullptr, nullptr); }; const uint32_t id = co::ses.run.id; co::refusedAt = -10; restart(); CHECK(co::HostOnly() && co::refusedAt == co::now && co::ses.run.id == id && !co::told && !co::starting);
+      pvp::Start(false, 0); CHECK(!pvp::On()); co::Do(NT_Start, 0, ""); Tick(0.2); CHECK(!co::starting && !co::pending);
+      pz::done = -1; net::Run r; r.id = 904; r.seed = 8; peer.Begin(r); peer.Ready(904); Tick(0.5); CHECK(pz::done == BA_Restart && co::starting && !co::called); Gone(); Enter(); Tick(2); CHECK(co::Playing() && co::ses.mine == 904 && co::HostOnly());
+      peer.Stop(); Tick(0.3); CHECK(!co::HostOnly());                                       // the host has left: the house is mine
+      r.id = 901; peer.Begin(r); peer.Ready(901); Tick(0.5); Gone(); Enter(); Tick(2); CHECK(co::Playing()); }
     // ---- the spider mother in the house of a guest
     { auto f = [&](const char* n) -> bool& { return F<bool>(momAi, n); }; Obj* ag = F<Obj*>(momAi, "Agent"); float x = 20; auto go = [&](float to, bool on, double sec) { for (double t = 0; t < sec; t += 0.1) { x = to; net::FoeState q[net::kFoes]; q[2].on = on; q[2].p = {x, 0, 20}; q[2].anim = "Crawl"; peer.Foes(q); Tick(0.1); } };
       auto got = [&] { return (peer.members.begin()->second.pose.flags & net::PF_SeenM) != 0; }; const int mute = g_calls["AudioSource.set_mute"], n = g_calls["AI_MomSpider.MomCaughtPlayer"], sp = g_calls["Animation.get_Item"];
@@ -261,6 +267,9 @@ void Hall() {
     // ---- a run that was begun before the room: the host is told to begin together
     Menu(); Tick(0.3); Enter(); Tick(1); g_hostA = g_together = true; g_room = 7; g_events.push_back({steam::EV_Entered}); Tick(1); CHECK(co::ses.IsHost() && !co::ses.run.id && !co::Playing()); front->name = "FrontOpen"; heard.clear(); Tick(0.5); CHECK(!Heard(net::WE_Door));
     pz::done = -1; co::Do(NT_Start, 0, ""); Tick(0.2); CHECK(pz::done == BA_Restart && !peer.run.id); pz::leaving = pz::again = true; Tick(0.1); CHECK(peer.run.id && peer.run.seed == co::nextSeed && co::told == peer.run.id); const uint32_t told = peer.run.id; Gone(); Enter(); Tick(1.5); CHECK(co::Playing() && peer.run.id == co::ses.run.id && peer.run.id == told);
+    // Restart Run of the host by the button of the game itself: everybody is told at once
+    { const uint32_t was = co::ses.run.id; pz::leaving = false; CHECK(!co::HostOnly()); ((UpdateFn)g_detour["Paused.RestartP/0"])(nullptr, nullptr); Tick(0.1); CHECK(co::ses.run.id != was && peer.run.id == co::ses.run.id && co::told == peer.run.id && peer.run.seed == co::nextSeed);
+      const uint32_t id = co::ses.run.id; Gone(); Enter(); Tick(1.5); CHECK(co::Playing() && co::ses.run.id == id && peer.run.id == id); }
     // the button of the game is pressed if it can be found: it also shows the picture of the loading
     { Menu(); Tick(0.2); U::C.Button = (void*)Keep("Button"); Obj *b = new Obj, *other = new Obj; for (Obj* o : {other, b}) { Obj *ev = new Obj, *gr = new Obj, *call = new Obj; auto* list = new uint64_t[8]{}; Arr* a = new Arr({call}); a->a = reinterpret_cast<Il2CppArray*>(a->b.data()); list[2] = (uint64_t)a->a; list[3] = 1;
         F<Il2CppString*>(call, "m_MethodName") = Text(o == b ? "PlayLoad" : "OnClickPlay"); F<uint64_t*>(gr, "m_Calls") = list; F<Obj*>(ev, "m_PersistentCalls") = gr; F<Obj*>(o, "m_OnClick") = ev; o->active = false; }

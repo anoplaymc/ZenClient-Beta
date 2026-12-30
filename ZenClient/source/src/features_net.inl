@@ -1003,13 +1003,22 @@ void ForgetLevel() {
     il2::GcFree(levelH); levelH = 0; levelScene = -1; based = false; heldNow = -1; dropAt = -10; missed = matched = 0; noBodies = false; dead = false; woken = false; catchAt = -10; house.clear(); dayNo = dayLast = 0; il2::GcFree(plainH); plainH = 0; il2::GcFree(momH); momH = 0;
 }
 int NewSeed() { LARGE_INTEGER q; QueryPerformanceCounter(&q); uint32_t v = (uint32_t)q.QuadPart * 2654435761u; return 1 + (int)((v >> 8) % 999999); }
+// ---- the house belongs to the host: only they begin it anew, and then it begins for everybody
+bool called = false;                                    // the host has begun a new run: my own house has to follow
+double refusedAt = -10;
+bool HostOnly() { return !called && able && ses.InRoom() && !ses.IsHost() && ses.run.id && armed == ses.run.id && !solo; }
+void Refused() {
+    if (now - refusedAt < 1.5) return;
+    refusedAt = now; LOG("net: a guest cannot begin the house anew");
+    Toast("Перезапустить дом может только хост", TK_Warning, TC_Game);
+}
 // Presses the game's own button. False: not now, it is tried again.
 bool Start() {
     if (starting) return true;
     if (g_inGame && pvp::PauseAlive()) {
         if (pz::leaving) return false;
         starting = true; startAt = now; armed = ses.run.id; armedHost = ses.IsHost();
-        pz::after.push_back([] { pz::Do(BA_Restart); });
+        pz::after.push_back([] { called = true; pz::Do(BA_Restart); called = false; });
     } else if (Il2CppObject* mm = g_inMenu ? il2::GcGet(g_mainMenuH) : nullptr; il2::Alive(mm)) {
         starting = true; startAt = now; armed = ses.run.id; armedHost = ses.IsHost();
         if (!pvp::PressPlay(mm, tries > 1)) { starting = false; return false; }
@@ -1028,6 +1037,12 @@ void Announce(const char* how) {
 void Leaving(const char* how) {
     if (!able || !ses.InRoom() || !ses.IsHost() || pvp::On() || told) return;
     Announce(how); told = ses.run.id; starting = true; startAt = now;
+}
+// Every way to Restart Run ends here: the button of either pause menu, the key, the restart after being caught.
+UpdateFn o_RestartP = nullptr;
+void hk_RestartP(Il2CppObject* self, const MethodInfo* mi) {
+    if (HostOnly()) { Refused(); return; }
+    Leaving("again"); o_RestartP(self, mi);
 }
 UpdateFn o_PlayLoad = nullptr;
 void hk_PlayLoad(Il2CppObject* self, const MethodInfo* mi) { Leaving("from the menu"); o_PlayLoad(self, mi); }
@@ -1167,6 +1182,7 @@ void Do(int act, net::Id id, const std::string& text) {
         if (!ses.InRoom()) break;
         if (pvp::On()) { Say("Сначала выйдите из режима с Дедом: он только для одного", TK_Warning); break; }
         if (!ses.IsHost() && !ses.run.id) { Say("Забег начинает хост комнаты", TK_Info); break; }
+        if (HostOnly() && Playing()) { Say("Вы уже в доме хоста", TK_Info); break; }
         waits = false; pending = true; break;
     }
 }
@@ -1248,6 +1264,8 @@ void Resolve() {
     I.prefab = il2::FieldOffset(il2::Class(GAME, "", "Inventory"), "ItemsPrefab"); I.number = il2::FieldOffset(il2::Class(GAME, "", "ItemDefs"), "itemInt");
     i_Make = reinterpret_cast<decltype(i_Make)>(il2::ResolveICall("UnityEngine.Object::Internal_InstantiateSingle_Injected(UnityEngine.Object,UnityEngine.Vector3&,UnityEngine.Quaternion&)"));
     if (void* f = il2::Fn(k_MainMenu, "PlayLoad", 0)) Hook(f, reinterpret_cast<void*>(&hk_PlayLoad), &o_PlayLoad);
+    if (void* k = il2::Class(GAME, "", "Paused")) if (void* f = il2::Fn(k, "RestartP", 0)) Hook(f, reinterpret_cast<void*>(&hk_RestartP), &o_RestartP);
+    if (!o_RestartP) LOG("net: Restart Run of the game is not seen");
     if (!o_PlayLoad) LOG("net: the start of the menu is not seen: friends are told when the house stands");
     if (void* k = il2::Class(GAME, "", "Days")) if (void* f = il2::Fn(k, "DoorsClose", 0)) Hook(f, reinterpret_cast<void*>(&hk_DoorsClose), &o_DoorsClose);
     // ---- the order of the things
@@ -1357,7 +1375,7 @@ void Tick() {
     if (g_inMenu && !g_inGame && ses.IsHost() && ses.run.id && !starting && std::none_of(ses.members.begin(), ses.members.end(), [](auto& m) { return m.second.ready && m.second.run == ses.run.id; })) { ses.Stop(); LOG("net: nobody is in the run any more"); }
     if (st && il2::GcGet(levelH) != st) NewLevel(st);
     if (pvp::On() && ses.mine) { ses.Ready(0); if (ses.IsHost()) ses.Stop(); solo = true; FreeFoes(); FreeBodies(); }
-    if (starting && !ses.IsHost() && g_inMenu && !g_inGame && ses.InRoom() && ses.run.id && tries < 3 && now - startAt > 15) { starting = false; pending = true; LOG("net: still in the menu, once more"); }
+    if (starting && !ses.IsHost() && ((g_inMenu && !g_inGame) || (st && il2::GcGet(levelH) == st && !pz::leaving)) && ses.InRoom() && ses.run.id && tries < 3 && now - startAt > 15) { starting = false; pending = true; LOG("net: the house has not begun, once more"); }
     if (starting && now - startAt > 90) { starting = false; if (told) { told = 0; ses.Stop(); } Say("Дом не загрузился. Попробуйте ещё раз", TK_Error); }
     if (st && levelH && !based && now - levelAt > 0.6) Base(st);
     Notes();

@@ -255,6 +255,7 @@ bool PressPlay(Il2CppObject* mm, bool plain = false) {      // plain: without th
 // again: another match of the mode being played, whatever is chosen in the menu now
 void Start(bool again, int want = -1) {          // want: GameModeId, -1: the one of the mode tab
     if (!ready) { Toast("Режимы не работают с этой версией игры", TK_Error, TC_Game); return; }
+    if (co::HostOnly()) { Toast("Вы в доме хоста: режим можно начать, когда выйдете из комнаты", TK_Warning, TC_Game); return; }
     Il2CppObject* mm = g_inMenu ? il2::GcGet(g_mainMenuH) : nullptr;
     auto begin = [&](int scene) {
         if (!again) mode = std::clamp(want >= 0 ? want : g_cfg.pvpMode, 0, GM_Count - 1);

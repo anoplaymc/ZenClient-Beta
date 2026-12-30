@@ -205,7 +205,7 @@ template <typename T> bool Hook(void* target, void* detour, T** orig) {
     return true;
 }
 #include "../src/modes.hpp"
-namespace co { bool Forced(Il2CppString*, int&); void Wrote(Il2CppString*, int); void Called(int, Il2CppObject*); }
+namespace co { bool HostOnly(); void Refused(); bool Forced(Il2CppString*, int&); void Wrote(Il2CppString*, int); void Called(int, Il2CppObject*); }
 #include "../src/features_pvp.inl"
 #include "../src/items.hpp"
 namespace ti { static int cheats = 0; void Cheat() { ++cheats; } }        // the timer has its own test
