@@ -281,6 +281,8 @@ struct Config {
     int radarPos = 2;
     float radarSize = 170.f, radarRange = 20.f;
     // ---- hidden elements
+    // the activity in Discord; time: 0 none, 1 since the game was started, 2 of the run
+    bool discordOn = true, discordWhat = true, discordDay = true, discordParty = true, discordButton = true; int discordTime = 1; std::string discordText;
     bool cleanScreen = false;      // hides the whole overlay except the menu itself
     bool menuDesc = true, menuIcons = true, menuGlow = true;
     // ---- hitboxes

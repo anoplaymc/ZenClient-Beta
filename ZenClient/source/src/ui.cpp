@@ -6,6 +6,7 @@
 #include "version.hpp"
 #include "log.hpp"
 #include "net.hpp"
+#include "discord.hpp"
 #include "blur.hpp"
 #include "picture.hpp"
 #include "imgui.h"
@@ -1136,6 +1137,7 @@ void InfoRow(const char* k, const char* v) {
     ImGui::Dummy(ImVec2(w, 30 * S));
 }
 
+void DiscordRows();
 void TabClient() {
     Config& c = g_cfg;
     SectionLabel("УПРАВЛЕНИЕ");
@@ -1144,6 +1146,7 @@ void TabClient() {
         for (int i = 0; i < kMenuKeyCount; ++i) names[i] = kMenuKeys[i].name;
         ChoiceRow("key", "Клавиша меню", &c.menuKey, names, kMenuKeyCount);
     }
+    DiscordRows();
     SectionLabel("ВОДЯНОЙ ЗНАК");
     ToggleRow("wm", "Водяной знак", "Название и информация поверх игры", &c.watermark);
     if (Button("wmgo", "Настроить водяной знак", ImVec2(230 * S, 36 * S), false, F_Body)) { c.menuHide &= ~(1 << kTabWm); c.tab = kTabWm; ConfigMarkDirty(); }
@@ -1203,6 +1206,7 @@ void TabClient() {
 #include "ui_timer.inl"
 #include "ui_net.inl"
 #include "ui_party.inl"
+#include "ui_discord.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1697,6 +1701,7 @@ void UiFrame(float dt) {
     NavSync();
     NavRead();
     NetRead();
+    DiscordSync();
     for (auto& b : g_box) b.on = false;
     if (!UiCapturingKey()) g_bindCapture = -1;
     if (!g_open && ThemePreviewActive()) {   // the menu was closed without a decision

@@ -1,0 +1,5 @@
+﻿ID приложения Discord для активности «Играет в ZenClient».
+Создать: discord.com/developers/applications - New Application - имя ZenClient - скопировать Application ID.
+Вставьте его после знака равенства. Это не пароль, его можно публиковать.
+
+ID=1587804825998065747

@@ -1,5 +1,7 @@
 // ZenClient - DLL entry point.
 #include <windows.h>
+#include <cstdio>
+#include <filesystem>
 #include <string>
 #include "MinHook.h"
 #include "il2cpp.hpp"
@@ -8,6 +10,7 @@
 #include "state.hpp"
 #include "log.hpp"
 #include "version.hpp"
+#include "discord.hpp"
 
 static HMODULE g_self = nullptr;
 
@@ -28,6 +31,11 @@ static DWORD WINAPI InitThread(LPVOID) {
     zlog::Init(g_baseDir + "zen.log");
     LOG("ZenClient " ZEN_VERSION " starting, base=%s", g_baseDir.c_str());
     ConfigLoad();
+    {
+        std::string id; char b[2048];
+        if (FILE* f = _wfopen(std::filesystem::u8path(g_baseDir + "discord.txt").c_str(), L"rb")) { id = discord::IdIn(std::string(b, fread(b, 1, sizeof b, f))); fclose(f); }
+        discord::Start(id.empty() ? ZEN_DISCORD_ID : id);
+    }
     if (MH_Initialize() != MH_OK) { LOG("MinHook init failed"); return 1; }
     // The overlay does not depend on IL2CPP: hook Present right away so the startup disclaimer is
     // visible from the very first frames.

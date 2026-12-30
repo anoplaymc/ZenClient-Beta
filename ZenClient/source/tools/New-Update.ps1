@@ -46,6 +46,8 @@ if (Test-Path -LiteralPath "$client\README.txt") { Copy-Item -LiteralPath "$clie
 foreach ($n in 'src', 'launcher', 'tests', 'tools', 'build.sh', 'build.ps1', 'shell.nix', 'min_version.txt') {
     if (Test-Path -LiteralPath "$source\$n") { Copy-Item -LiteralPath "$source\$n" (Join-Path $Out 'ZenClient\source') -Recurse }
 }
+# the id of the application of Discord
+if (Test-Path -LiteralPath "$client\discord.txt") { Copy-Item -LiteralPath "$client\discord.txt" (Join-Path $Out 'ZenClient') }
 # An installation replaces the whole client, so a repository has to hold all of it: the fonts too.
 foreach ($n in 'fonts') { if (Test-Path -LiteralPath "$client\$n") { Copy-Item -LiteralPath "$client\$n" (Join-Path $Out 'ZenClient') -Recurse } }
 foreach ($n in 'ZenClient.bat', 'README.md', '.gitignore') { if ($Beta -and (Test-Path -LiteralPath "$game\$n")) { Copy-Item -LiteralPath "$game\$n" $Out } }
