@@ -41,7 +41,7 @@ void Enter() {      // the level is loaded
     { Obj *an = new Obj, *ag = new Obj; an->name = "Animation"; ag->go = mom; F<Obj*>(momAi, "Anim") = an; F<Obj*>(momAi, "Agent") = ag; F<Obj*>(momAi, "Eyes") = momEyes; momOwn = new Obj; F<Obj*>(momAi, "Player") = momOwn; F<Obj*>(momAi, "ScreenEffects") = momFear = new Obj; F<float>(momEyes, "MaxVisionConvinced") = 4; F<Obj*>(momAi, "SC") = cellar; F<Obj*>(momAi, "WalkAnim") = momClip; F<float>(momAi, "Walk_Anim") = 0.7f; F<float>(momAi, "Run_Anim") = 1.2f; }
     // the things that can be put down, the list of what can be held
     Obj *inv = new Obj, *box = new Obj, *spawn = new Obj; box->name = "ItemDrop"; spawn->name = "ItemSpawn"; spawn->go = box; box->parts = {spawn}; F<Obj*>(&L->pick, "Inventory") = inv; F<Obj*>(inv, "ItemsPrefab") = box;
-    prefabKey = new Obj; prefabKey->name = "Master Key"; prefabKey->layer = 11; F<Obj*>(spawn, "carkey") = prefabKey;
+    prefabKey = new Obj; prefabKey->name = "Master Key"; prefabKey->layer = 11; prefabKey->active = false; F<Obj*>(spawn, "carkey") = prefabKey;
     Obj *def = new Obj, *hand = new Obj; hand->active = false; F<Il2CppString*>(def, "itemName") = Text(kGameItems[9].key); F<Obj*>(def, "handObject") = hand; F<int>(def, "itemInt") = 7;
     auto* list = new uint64_t[8]{}; Arr* a = new Arr({def}); a->a = reinterpret_cast<Il2CppArray*>(a->b.data()); list[2] = (uint64_t)a->a; list[3] = 1; F<uint64_t*>(inv, "ItemDefs") = list;
     g_scene = 1; g_inMenu = false; g_inGame = true; static Obj pause; pz::selfH = il2::GcNew(Raw(&pause)); pz::leaving = false; wr::me = {0, 0, 0};
@@ -108,6 +108,9 @@ void Hall() {
     front->name = "FrontOpen"; Tick(0.5); { auto* e = Heard(net::WE_Door); CHECK(e && e->name == "FrontOpen" && e->v == 1); }
     Say(net::WE_Door, {2.5f, 0, 1}, 1, 0, "DrawerOpen"); Tick(0.5); CHECK(Open(twinB, "Drawer") && !Open(twinA, "Drawer"));
     Say(net::WE_Door, {5, 0, 5}, 0, 0, "FrontOpen"); Tick(0.5); CHECK(!Open(front, "Front")); heard.clear(); Tick(1); CHECK(!Heard(net::WE_Door));                       // what came is not told back
+    // a friend opens a door that is still locked or moving here: theirs stays open, mine follows as soon as it can
+    { front->name = "ProcessState"; Say(net::WE_Door, {5, 0, 5}, 1, 0, "FrontOpen"); heard.clear(); Tick(3); front->name = "FrontClosed"; Tick(1); CHECK(Open(front, "Front") && !Heard(net::WE_Door)); Say(net::WE_Door, {5, 0, 5}, 0, 0, "FrontOpen"); Tick(0.5); CHECK(!Open(front, "Front")); }
+    CHECK(g_detour.count("Days.DoorsClose/0") == 1);
     Say(net::WE_Door, {50, 0, 5}, 1, 0, "FrontOpen"); Tick(0.3); CHECK(!Open(front, "Front"));
     // ---- every lock and every puzzle, both ways
     for (int i = 0; i < net::kFlagCount; ++i) {
@@ -132,7 +135,16 @@ void Hall() {
     heard.clear(); fb::Destroy(Raw(key), 0); Tick(0.3); { auto* e = Heard(net::WE_ItemGone); CHECK(e && net::PlainName(e->name) == "Master Key" && e->p.x == 4); }
     Say(net::WE_ItemGone, {9, 1, 9}, 0, 0, "Battery"); Tick(0.3); CHECK(!battery2->alive && battery1->alive && !Heard(net::WE_Door)); { auto* e = Heard(net::WE_ItemGone); CHECK(e && e->name != "Battery"); }
     Say(net::WE_ItemGone, {9, 1, 9}, 0, 0, "Hammer"); Tick(6); CHECK(co::missed == 1 && co::late.empty());
-    { const size_t n = g_made_things.size(); Say(net::WE_ItemDrop, {3, 0.2f, 3}, 0, 0, "Master Key"); Tick(0.3); CHECK(g_made_things.size() == n + 1 && g_made_things.back()->name == "Master Key(Clone)" && g_made_things.back()->pos.x == 3); heard.clear(); Tick(2); CHECK(!Heard(net::WE_ItemDrop) && !Heard(net::WE_ItemGone)); }
+    { const size_t n = g_made_things.size(); Say(net::WE_ItemDrop, {3, 0.2f, 3}, 0, 0, "Master Key"); Tick(0.3); CHECK(g_made_things.size() == n + 1 && g_made_things.back()->name == "Master Key(Clone)" && g_made_things.back()->pos.x == 3 && g_made_things.back()->active); heard.clear(); Tick(2); CHECK(!Heard(net::WE_ItemDrop) && !Heard(net::WE_ItemGone)); }
+    // ---- what a friend has dropped comes to rest where it does at theirs
+    { Say(net::WE_ItemDrop, {3, 1, 6}, 7, 0, "Master Key"); Tick(0.3); Obj* c = g_made_things.back(); Say(net::WE_ItemDrop, {4, 0, 7}, 7, 4, "Master Key"); const size_t n = g_made_things.size(); Tick(0.3); CHECK(c->active && c->pos.x == 4 && g_made_things.size() == n); }
+    // ---- I am caught with a key in my hand: it lies on the floor where I stood, for everybody; lost or fallen through the floor it is put back
+    { wr::me = {7, 0, 2}; L->hand.active = true; Tick(0.5); F<bool>(&L->ps, "Killed") = true; Tick(0.1); wr::me = {90, 0, 90}; L->hand.active = false; Obj* k = Item({9, 1.5f, 3}, "Master Key"); heard.clear(); Tick(0.8);
+      auto* e = Heard(net::WE_ItemDrop); CHECK(e && e->idx == 0 && std::fabs(e->p.x - 7) < 0.1f && std::fabs(e->p.z - 2) < 0.1f && k->pos.x == 7);
+      k->pos.y = -20; Tick(3); CHECK(k->pos.y > 0); { const size_t n = g_made_things.size(); fb::Destroy(Raw(k), 0); Tick(0.2); CHECK(g_made_things.size() == n + 1 && g_made_things.back()->active && std::fabs(g_made_things.back()->pos.x - 7) < 0.1f && !Heard(net::WE_ItemGone)); }
+      // a friend takes it while I lie there: it is theirs
+      Obj* copy = g_made_things.back(); { const size_t n = g_made_things.size(); Say(net::WE_ItemGone, copy->pos.x ? P3{copy->pos.x, copy->pos.y, copy->pos.z} : P3{}, 0, 0, "Master Key"); Tick(0.5); CHECK(!copy->alive && g_made_things.size() == n && co::mine.empty()); }
+      wr::me = {0, 0, 0}; F<bool>(&L->ps, "Killed") = false; Tick(4); }
     L->hand.active = true; Tick(0.5); CHECK(co::heldNow >= 0); L->hand.active = false; Item({0.5f, 0.1f, 0.5f}, "Double Shotgun(Clone)"); heard.clear(); Tick(1); { auto* e = Heard(net::WE_ItemDrop); CHECK(e && e->name == "Double Shotgun"); }
     // ---- a death: the new morning shuts the doors, in the shared house they stay as they were
     Say(net::WE_Door, {5, 0, 5}, 1, 0, "FrontOpen"); Tick(0.5); CHECK(Open(front, "Front")); heard.clear(); F<bool>(&L->ps, "Killed") = true; Tick(0.5); front->name = "FrontClosed"; Tick(0.5); F<bool>(&L->ps, "Killed") = false; Tick(4); CHECK(Open(front, "Front") && !Heard(net::WE_Door));

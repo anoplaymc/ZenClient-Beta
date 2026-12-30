@@ -109,7 +109,7 @@ template <int I> void hk_Layer(Il2CppObject* self, const MethodInfo* mi) {
 
 // ================================================================== the doors
 struct { void* k = nullptr; int open = -1, closed = -1; const MethodInfo *mOpen = nullptr, *mClose = nullptr; } D;
-struct Door { uint32_t h, go; P3 p; std::string open, closed; bool now = false; double quiet = 0; };
+struct Door { uint32_t h, go; P3 p; std::string open, closed; bool now = false; double quiet = 0, want = 0; };      // want: until when it is to be brought to what a friend has made of it
 std::vector<Door> doors;
 bool DoorState(const Door& d, bool& open) {
     Il2CppObject* go = il2::GcGet(d.go);
@@ -139,17 +139,25 @@ void WatchDoors() {
     if (!Rule(net::RB_Doors)) return;
     const bool calm = now > calmAt && !dead;
     for (auto& d : doors) {
-        bool open; if (now < d.quiet || !DoorState(d, open) || open == d.now) continue;
+        bool open; if (now < d.quiet || !DoorState(d, open)) continue;
+        if (d.want) {                                   // it was moving or locked here when the friend opened it: that is no word of mine, theirs must not be shut by it
+            if (open != d.now && now < d.want) { d.quiet = now + 0.3; SetDoor(d, d.now); continue; }
+            d.want = 0; d.now = open; continue;
+        }
+        if (open == d.now) continue;
         if (!calm) { d.quiet = now + 1; SetDoor(d, d.now); continue; }      // the new day has shut it: in the shared house it stays as it is
         d.now = open;
         net::Event e; e.kind = net::WE_Door; e.v = open; e.p = d.p; e.name = d.open; ses.Tell(e); ++carried;
     }
 }
+// The game shuts all the doors when somebody begins a new day. In a shared house that would shut them in front of the others.
+UpdateFn o_DoorsClose = nullptr;
+void hk_DoorsClose(Il2CppObject* self, const MethodInfo* mi) { if (Playing() && Rule(net::RB_Doors)) return; o_DoorsClose(self, mi); }
 void ApplyDoor(const net::Event& e) {
     Door* best = nullptr; float bd = 0.8f;
     for (auto& d : doors) if (d.open == e.name) if (float r = world::Dist(d.p, e.p); r < bd) { bd = r; best = &d; }
     if (!best) { LOG("net: no door '%s' at %.1f %.1f %.1f", e.name.c_str(), e.p.x, e.p.y, e.p.z); return; }
-    best->now = e.v > 0.5f; best->quiet = now + 0.5;
+    best->now = e.v > 0.5f; best->quiet = now + 0.5; best->want = now + 20;
     SetDoor(*best, best->now); ++carried;
 }
 
@@ -263,8 +271,19 @@ struct { int prefab = -1, number = -1, count = -1; void* spawn = nullptr; } I;
 Il2CppObject* (*i_Make)(Il2CppObject*, V3*, Quat*) = nullptr;
 Il2CppArray* (*i_Around)(int*, V3*, float, int, int) = nullptr;               // the colliders of some layers in a sphere
 int heldNow = -1; double dropAt = -10; int dropTries = 0; P3 dropFrom;
+P3 aliveAt; bool deathDrop = false;                     // where I last stood on my feet; the thing has fallen out of my hands because I was caught
+struct Mine { uint32_t h; int id; std::string name; P3 at; float q[4]; double due; bool death; int saves; };
+std::vector<Mine> mine; int mineId = 0;                 // what I have dropped a moment ago: the friends are told where it has come to rest
+std::map<uint64_t, uint32_t> copies;                    // what friends have dropped: by the friend and the number of the thing
+uint64_t CopyKey(const net::Event& e) { return (e.uid >> 32) << 32 | (uint32_t)e.v; }
+Il2CppObject* TopOf(Il2CppObject* go) {
+    Il2CppObject* top = U::AnyTransform(go);
+    for (Il2CppObject* t = top; t; t = U::Parent(t)) top = t;
+    return top;
+}
 
-void FreeThings() { for (auto& t : things) il2::GcFree(t.go); things.clear(); for (auto& p : prefabs) il2::GcFree(p.h); prefabs.clear(); late.clear(); }
+void FreeThings() { for (auto& t : things) il2::GcFree(t.go); things.clear(); for (auto& p : prefabs) il2::GcFree(p.h); prefabs.clear(); late.clear();
+    for (auto& m : mine) il2::GcFree(m.h); mine.clear(); for (auto& [k, h] : copies) il2::GcFree(h); copies.clear(); deathDrop = false; }
 // fresh false: what turns up now is nothing to tell.
 void ScanThings(bool fresh) {
     if (g_itemLayer == -2) g_itemLayer = U::NameToLayer("Item");
@@ -300,11 +319,50 @@ Il2CppObject* Make(Il2CppObject* what, P3 p, const float* q) {
     const float l = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z + r.w * r.w);
     if (l < 0.5f || l > 2.f) r = {0, 0, 0, 1}; else r = {r.x / l, r.y / l, r.z / l, r.w / l};
     Il2CppObject* o = i_Make(what, &v, &r);
-    return il2::Alive(o) ? o : nullptr;
+    if (!il2::Alive(o)) return nullptr;
+    U::SetActive(o, true);                              // the patterns are switched off, ItemSpawn switches on the one it puts down: without this nobody could see or take it
+    return o;
+}
+Il2CppObject* Pattern(const std::string& name) { for (auto& p : prefabs) if (p.name == name) return il2::GcGet(p.h); return nullptr; }
+P3 Turned(Il2CppObject* top, float* q) {
+    Quat r{0, 0, 0, 1}; if (fb::trGetRot) fb::trGetRot(top, &r);
+    q[0] = r.x; q[1] = r.y; q[2] = r.z; q[3] = r.w; return At3(top);
+}
+void TellDrop(int i, int nth) {
+    things[i].born = -10;
+    Il2CppObject* top = TopOf(il2::GcGet(things[i].go)); if (!top) return;
+    if (deathDrop) {                                    // on the floor where I stood: free of the walls and of the one who has caught me
+        V3 v = To3(aliveAt), fl; if (U::FloorAt(v, 4.f, fl)) v = fl;
+        v.x += 0.5f * nth; v.y += 0.5f; U::SetPos(top, v);
+    }
+    net::Event e; e.kind = net::WE_ItemDrop; e.name = net::PlainName(U::Name(top)); e.p = Turned(top, e.q); e.v = (float)++mineId;
+    ses.Tell(e); ++carried;
+    Mine m{il2::GcNew(U::GameObjectOf(top)), mineId, e.name, e.p, {e.q[0], e.q[1], e.q[2], e.q[3]}, now + 2.5, deathDrop, 0}; mine.push_back(m);
+    LOG("net: told that '%s' lies at %.1f %.1f %.1f%s", e.name.c_str(), e.p.x, e.p.y, e.p.z, deathDrop ? ", dropped by the one who was caught" : "");
+}
+void WatchMine(bool calm) {
+    for (size_t i = 0; i < mine.size();) {
+        Mine& m = mine[i]; Il2CppObject* go = il2::GcGet(m.h);
+        bool drop = false;
+        if (!il2::Alive(go)) {
+            Il2CppObject* made = m.death && !calm && m.saves < 3 ? Make(Pattern(m.name), m.at, m.q) : nullptr;      // I could not have taken it: what the caught one has dropped must not be lost
+            if (made) { il2::GcFree(m.h); m.h = il2::GcNew(made); ++m.saves; m.due = now + 2.5; ScanThings(false); LOG("net: '%s' was gone, it is put back", m.name.c_str()); }
+            else drop = true;
+        } else if (now >= m.due) {
+            Il2CppObject* t = U::AnyTransform(go); float q[4]; const P3 p = Turned(t, q);
+            if (m.death && p.y < m.at.y - 2.5f && m.saves < 3) { ++m.saves; m.due = now + 2.5; U::SetPos(t, To3(m.at)); LOG("net: '%s' had fallen through the floor", m.name.c_str()); }
+            else {
+                if (world::Dist(p, m.at) > 0.3f) { net::Event e; e.kind = net::WE_ItemDrop; e.idx = 4; e.v = (float)m.id; e.name = m.name; e.p = p; memcpy(e.q, q, sizeof q); ses.Tell(e); }
+                if (m.death && !calm) { m.at = p; memcpy(m.q, q, sizeof q); m.due = now + 2.5; } else drop = true;
+            }
+        }
+        if (drop) { il2::GcFree(m.h); mine.erase(mine.begin() + i); } else ++i;
+    }
 }
 void WatchThings() {
     if (!Rule(net::RB_Items)) return;
     const bool calm = now > calmAt && !dead;
+    WatchMine(calm);
     // ---- what is not there any more has been taken or used
     for (size_t i = 0; i < things.size();) {
         Il2CppObject* go = il2::GcGet(things[i].go);
@@ -316,7 +374,7 @@ void WatchThings() {
     if (now >= heldT) {
         heldT = now + 0.15;
         const int h = items::HeldNow();
-        if (heldNow >= 0 && h != heldNow) { dropAt = now; dropTries = 0; dropFrom = wr::me; }
+        if (heldNow >= 0 && h != heldNow) { dropAt = now; dropTries = 0; deathDrop = !calm; dropFrom = deathDrop ? aliveAt : wr::me; }
         heldNow = h;
     }
     static const double kAt[] = {0.12, 0.45, 1.0, 1.8};
@@ -326,17 +384,18 @@ void WatchThings() {
     ScanThings(true);
     if (!look) return;
     ++dropTries;
-    int best = -1; float bd = 5.f;
-    for (int i = 0; i < (int)things.size(); ++i) if (things[i].born > dropAt - 0.4) if (float d = world::Dist(things[i].p, dropFrom); d < bd) { bd = d; best = i; }
+    auto copied = [&](Il2CppObject* top) { for (auto& [k, h] : copies) if (Il2CppObject* go = il2::GcGet(h); il2::Alive(go) && U::AnyTransform(go) == top) return true; return false; };
+    int best = -1; float bd = deathDrop ? 9.f : 5.f;
+    for (int i = 0; i < (int)things.size(); ++i) if (things[i].born > dropAt - 0.4 && !copied(TopOf(il2::GcGet(things[i].go)))) if (float d = world::Dist(things[i].p, dropFrom); d < bd) { bd = d; best = i; }
     if (best < 0) return;
-    dropTries = 4; things[best].born = -10;
-    Il2CppObject *go = il2::GcGet(things[best].go), *top = U::AnyTransform(go);
-    for (Il2CppObject* t = top; t; t = U::Parent(t)) top = t;
-    net::Event e; e.kind = net::WE_ItemDrop; e.name = net::PlainName(U::Name(top)); e.p = At3(top);
-    Quat q{0, 0, 0, 1}; if (fb::trGetRot) fb::trGetRot(top, &q);
-    e.q[0] = q.x; e.q[1] = q.y; e.q[2] = q.z; e.q[3] = q.w;
-    ses.Tell(e); ++carried;
-    LOG("net: told that '%s' lies at %.1f %.1f %.1f", e.name.c_str(), e.p.x, e.p.y, e.p.z);
+    dropTries = 4;
+    // a loaded crossbow falls down together with its dart
+    std::vector<int> all = {best}; const P3 at = things[best].p; Il2CppObject* first = TopOf(il2::GcGet(things[best].go));
+    for (int i = 0; i < (int)things.size(); ++i) if (i != best && things[i].born > dropAt - 0.4 && world::Dist(things[i].p, at) < 3) {
+        Il2CppObject* top = TopOf(il2::GcGet(things[i].go));
+        if (top && top != first && !copied(top) && Pattern(net::PlainName(U::Name(top)))) all.push_back(i);
+    }
+    for (int k = 0; k < (int)all.size(); ++k) TellDrop(all[k], k);
 }
 bool TakeAway(const net::Event& e) {
     std::vector<std::pair<std::string, P3>> list;
@@ -344,12 +403,18 @@ bool TakeAway(const net::Event& e) {
     const int i = net::NearestNamed(list, e.name, e.p);
     if (i < 0) return false;
     Il2CppObject* go = il2::GcGet(things[i].go);
+    for (size_t k = 0; k < mine.size();) if (Il2CppObject* m = il2::GcGet(mine[k].h); il2::Alive(m) && U::AnyTransform(m) == TopOf(go)) { il2::GcFree(mine[k].h); mine.erase(mine.begin() + k); } else ++k;      // a friend has it now
     if (fb::destroy && il2::Alive(go)) fb::destroy(go, 0.f);
     il2::GcFree(things[i].go); things.erase(things.begin() + i);
     ++matched; ++carried;
     return true;
 }
 void ApplyDrop(const net::Event& e) {
+    if (e.idx == 4) {                                   // it has come to rest over there
+        auto it = copies.find(CopyKey(e)); Il2CppObject* go = it != copies.end() ? il2::GcGet(it->second) : nullptr;
+        if (il2::Alive(go)) { Il2CppObject* t = U::AnyTransform(go); U::SetPos(t, V3{e.p.x, e.p.y + 0.05f, e.p.z}); Quat q{e.q[0], e.q[1], e.q[2], e.q[3]}; if (fb::trSetRot && std::fabs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1) < 0.1f) fb::trSetRot(t, &q); }
+        return;
+    }
     ScanThings(true);                                   // my own things that lie here since a moment are not to be mixed up with this one
     Il2CppObject* made = nullptr;
     if (e.idx == 3) {                                   // left behind by somebody who has gone: by the number of the game
@@ -357,8 +422,11 @@ void ApplyDrop(const net::Event& e) {
         made = Make(box, e.p, e.q);
         Il2CppArray* a = made && I.spawn ? U::ComponentsIn(made, I.spawn, true, true) : nullptr;
         if (il2::ArrayLen(a) > 0 && I.count >= 0) il2::At<float>(a->items[0], I.count) = std::round(e.v);
-    } else for (auto& p : prefabs) if (p.name == e.name) { made = Make(il2::GcGet(p.h), e.p, e.q); break; }
-    LOG("net: '%s' put down, ok=%d", e.name.c_str(), made != nullptr);
+    } else {
+        made = Make(Pattern(e.name), e.p, e.q);
+        if (made && e.v > 0) { uint32_t& h = copies[CopyKey(e)]; il2::GcFree(h); h = il2::GcNew(made); }
+    }
+    LOG("net: '%s' put down at %.1f %.1f %.1f, ok=%d, seen %d", e.name.c_str(), e.p.x, e.p.y, e.p.z, made != nullptr, made && U::ActiveInHierarchy(made));
     if (made) { ++carried; ScanThings(false); }
 }
 void ApplyLate() {
@@ -1181,6 +1249,7 @@ void Resolve() {
     i_Make = reinterpret_cast<decltype(i_Make)>(il2::ResolveICall("UnityEngine.Object::Internal_InstantiateSingle_Injected(UnityEngine.Object,UnityEngine.Vector3&,UnityEngine.Quaternion&)"));
     if (void* f = il2::Fn(k_MainMenu, "PlayLoad", 0)) Hook(f, reinterpret_cast<void*>(&hk_PlayLoad), &o_PlayLoad);
     if (!o_PlayLoad) LOG("net: the start of the menu is not seen: friends are told when the house stands");
+    if (void* k = il2::Class(GAME, "", "Days")) if (void* f = il2::Fn(k, "DoorsClose", 0)) Hook(f, reinterpret_cast<void*>(&hk_DoorsClose), &o_DoorsClose);
     // ---- the order of the things
     int nl = 0;
     nl += Hook(il2::ResolveICall("UnityEngine.Random::RandomRangeInt(System.Int32,System.Int32)"), reinterpret_cast<void*>(&hk_RandInt), &o_RandInt);
@@ -1305,6 +1374,7 @@ void Tick() {
         const bool ctl = wr::Control();
         const bool d = il2::At<bool>(st, off_killed) || (pvp::O.psJump >= 0 && il2::At<bool>(st, pvp::O.psJump));
         if (d) { if (!dead) TellCaught(st); dead = true; calmAt = 1e18; }
+        if (ctl && !d) aliveAt = wr::me;
         if (ctl && !d) { if (calmAt > 1e17) calmAt = now + 1.5; dead = false; }
         hidden = false; for (int off : pvp::O.psHide) if (off >= 0) hidden |= il2::At<bool>(st, off);
         Il2CppObject* pl = il2::GcGet(g_playerH); low = il2::Alive(pl) && off_crouched >= 0 && il2::At<bool>(pl, off_crouched);

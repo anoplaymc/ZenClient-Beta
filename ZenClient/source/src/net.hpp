@@ -14,7 +14,7 @@
 namespace net {
 using world::P3;
 using Id = uint64_t;
-inline constexpr int kProto = 5;                               // another number: the two clients do not understand each other
+inline constexpr int kProto = 6;                               // another number: the two clients do not understand each other
 inline constexpr int kMostPlayers = 4;
 inline constexpr int kFoes = 3;                                 // Granny, Grandpa, the spider mother
 
@@ -78,7 +78,7 @@ struct FoeState { bool on = false, chase = false; P3 p; float yaw = 0; std::stri
 enum EventKind { WE_Door, WE_Flag, WE_Call, WE_ItemGone, WE_ItemDrop, WE_Escape, WE_Wake, WE_Caught, WE_Noise, WE_Count };
 struct Event {
     uint64_t uid = 0;
-    int kind = WE_Door, idx = 0;                                // flag, call, exit; a door and the owner of a flag are found by p, where it stood in the morning; ItemDrop: 0 an item, 1 the freeze trap, 2 the poison trap
+    int kind = WE_Door, idx = 0;                                // flag, call, exit; a door and the owner of a flag are found by p, where it stood in the morning; ItemDrop: 0 an item (v: its number at the one who dropped it), 3 left behind by somebody who has gone, 4 the item has come to rest
     float v = 0; P3 p; float q[4] = {0, 0, 0, 1}; std::string name;
 };
 enum RuleBit { RB_Doors = 1, RB_Items = 2, RB_Puzzles = 4, RB_Foes = 8, RB_Escape = 16, RB_Days = 32, RB_All = 63 };      // Days: the last day never comes
