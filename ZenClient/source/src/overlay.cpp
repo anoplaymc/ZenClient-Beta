@@ -6,6 +6,7 @@
 #include "log.hpp"
 #include "blur.hpp"
 #include "picture.hpp"
+#include "shaders.hpp"
 #include "MinHook.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -45,6 +46,7 @@ UINT g_bbW = 0, g_bbH = 0;
 DXGI_FORMAT g_bbFmt = DXGI_FORMAT_UNKNOWN;
 bool g_prevRShift = false;
 LARGE_INTEGER g_qpf, g_lastQpc;
+std::atomic<bool> g_shaderEvents{false};      // the game lets us draw between the world and its interface
 
 // Synthetic input for the dev channel (multi-frame click sequences).
 struct SynthStep { int frames; float x, y; int btn; bool down; bool move; std::string text; int key; };
@@ -69,7 +71,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if ((m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && IsRightShift(w, l)) g_rshiftMsg = true;
     if ((m == WM_KEYUP || m == WM_SYSKEYUP) && (w == VK_SHIFT || w == VK_RSHIFT)) g_rshiftMsg = false;
     // The game is closing: settings changed a moment ago must not be lost.
-    if (m == WM_CLOSE || m == WM_DESTROY || (m == WM_ENDSESSION && w)) { std::lock_guard<std::recursive_mutex> lk(g_imguiMtx); ConfigFlush(); }
+    if (m == WM_CLOSE || m == WM_DESTROY || (m == WM_ENDSESSION && w)) { std::lock_guard<std::recursive_mutex> lk(g_imguiMtx); ConfigFlush(); shd::Alive(); }
     if (g_imguiReady) {
         bool capture = UiWantsInput() && (g_menuOpen || g_disclaimerOpen || !g_gameKeyWait);   // a mouse button can be the game's new key
         {
@@ -232,6 +234,16 @@ void FeedInput() {
     }
 }
 
+// The event of the camera never came: colour and glow over the finished picture instead.
+void FlatShaders(float dt) {
+    static float time = 0.f, in = 0.f;
+    bool game; { std::lock_guard<std::mutex> lk(g_snap.mtx); game = g_snap.inGame; }
+    in = game && g_cfg.shOn && !g_shaderEvents ? in + dt : 0.f;
+    if (in < 3.f) return;
+    time += dt;
+    shd::Run(g_ctx, shd::Frame{}, g_cfg, time, dt, g_rtv);
+}
+
 // Keys of the "Кейбинды" tab. Only bound keys are asked for; all of them while a new key is being chosen.
 void PollKeys(bool focused, int menuVk) {
     static bool prev[256], wasCapture = false;
@@ -308,6 +320,7 @@ void Render(IDXGISwapChain* sc) {
         int ok = BlurPrepare(g_dev, g_ctx, (int)g_bbW, (int)g_bbH, (int)g_bbFmt);
         if (ok != told) { told = ok; LOG("blur: %s", ok ? "ready" : "not available, plain colours are used"); }
     }
+    FlatShaders(dt);
     PictureDevice(g_dev);
     UiFrame(dt);
     ImGui::Render();
@@ -373,6 +386,12 @@ HRESULT WINAPI hk_Resize(IDXGISwapChain* sc, UINT n, UINT w, UINT h, DXGI_FORMAT
 LRESULT CALLBACK DummyProc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
 
 } // namespace
+
+void OverlayShaders(const shd::Frame& f, float time, float dt) {
+    if (!g_imguiReady || !g_ctx) return;
+    g_shaderEvents = true;
+    shd::Run(g_ctx, f, g_cfg, time, dt);
+}
 
 bool OverlayInit() {
     WNDCLASSEXW wc{sizeof wc};

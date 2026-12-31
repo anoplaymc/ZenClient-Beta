@@ -9,6 +9,8 @@
 #include <utility>
 #include <ctime>
 #include "unity.hpp"
+#include "shaders.hpp"
+#include "overlay.hpp"
 #include "log.hpp"
 #include "MinHook.h"
 #include <windows.h>
@@ -786,6 +788,8 @@ void Update(bool inGame, float dt) {
 }
 } // namespace fb
 
+#include "features_shade.inl"
+
 // ---------------------------------------------------------------- custom main-menu UI
 void RestoreCanvases() {
     for (auto h : g_hiddenCanvases) {
@@ -1356,6 +1360,7 @@ void MainTick() {
     UpdateCustomUi(dt);
     UpdateView();
     fb::Update(g_inGame, dt);
+    sx::Tick(dt);
     g_coinTimer -= dt;
     if (g_coinTimer <= 0) {
         g_coinTimer = 0.3f;
@@ -1709,6 +1714,7 @@ bool FeaturesInit() {
         Hook(il2::Fn(input, "GetAxisRaw", 1), reinterpret_cast<void*>(&hk_GetAxisRaw), &o_GetAxisRaw);
     }
     fb::Init();
+    sx::Init();
     // Quick start
     k_Days = il2::Class(GAME, "", "Days");
     k_WaitForSeconds = il2::Class("UnityEngine.CoreModule.dll", "UnityEngine", "WaitForSeconds");

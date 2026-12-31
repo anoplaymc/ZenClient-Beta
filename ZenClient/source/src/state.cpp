@@ -58,6 +58,7 @@ const BindInfo kBinds[BA_Count] = {
     {"bind_fov", "Свой угол обзора", nullptr, &Config::fovOn},
     {"bind_time", "Скорость времени", nullptr, &Config::timeOn},
     {"bind_full_bright", "Full Bright", nullptr, &Config::fullBright},
+    {"bind_shaders", "Шейдеры", nullptr, &Config::shOn},
     {"bind_hitboxes", "Хитбоксы", nullptr, &Config::hitboxes},
     {"bind_radar", "Радар", nullptr, &Config::radarOn},
     {"bind_hud", "Информационная панель", nullptr, &Config::hudOn},
@@ -350,7 +351,7 @@ Entry g_entries[] = {
     {"menu_decor", 'i', &g_cfg.menuDecor, 0, 5},
     {"menu_decor_k", 'f', &g_cfg.menuDecorK, 0.2f, 2.f},
     {"menu_side_right", 'b', &g_cfg.menuSideRight},
-    {"menu_hide", 'i', &g_cfg.menuHide, 0, 67108864.f},
+    {"menu_hide", 'i', &g_cfg.menuHide, 0, 134217728.f},
     {"menu_order", 's', &g_cfg.menuOrder},
     {"menu_font", 'i', &g_cfg.menuFont, 0, 6},
     {"menu_row", 'f', &g_cfg.menuRow, 0.85f, 1.4f},
@@ -380,6 +381,12 @@ Entry g_entries[] = {
     {"blur_toast", 'b', &g_cfg.blurToast},
     {"blur_hud", 'b', &g_cfg.blurHud},
     {"blur_back", 'b', &g_cfg.blurBack},
+    // shaders
+    {"sh_on", 'b', &g_cfg.shOn}, {"sh_quality", 'i', &g_cfg.shQuality, 0, 2}, {"sh_sun", 'b', &g_cfg.shSun}, {"sh_sun_power", 'f', &g_cfg.shSunPower, 0.f, 3.f}, {"sh_sun_turn", 'f', &g_cfg.shSunTurn, 0.f, 360.f}, {"sh_sun_high", 'f', &g_cfg.shSunHigh, 5.f, 85.f},
+    {"sh_sun_dark", 'f', &g_cfg.shSunDark, 0.f, 1.f}, COL3("sh_sun_col", g_cfg.shSunCol), {"sh_rays", 'f', &g_cfg.shRays, 0.f, 1.5f}, {"sh_ao", 'f', &g_cfg.shAo, 0.f, 2.f}, {"sh_ao_r", 'f', &g_cfg.shAoR, 0.1f, 2.f}, {"sh_bounce", 'f', &g_cfg.shBounce, 0.f, 2.f},
+    {"sh_haze", 'f', &g_cfg.shHaze, 0.f, 2.f}, {"sh_haze_floor", 'f', &g_cfg.shHazeFloor, 0.f, 2.f}, COL3("sh_haze_col", g_cfg.shHazeCol), {"sh_wet", 'f', &g_cfg.shWet, 0.f, 1.f}, {"sh_bloom", 'f', &g_cfg.shBloom, 0.f, 2.f}, {"sh_bloom_from", 'f', &g_cfg.shBloomFrom, 0.2f, 1.5f},
+    {"sh_motion", 'f', &g_cfg.shMotion, 0.f, 1.5f}, {"sh_sharp", 'f', &g_cfg.shSharp, 0.f, 1.f}, {"sh_relief", 'f', &g_cfg.shRelief, 0.f, 1.f}, {"sh_tone", 'i', &g_cfg.shTone, 0, 2}, {"sh_exposure", 'f', &g_cfg.shExposure, 0.3f, 2.f}, {"sh_adapt", 'f', &g_cfg.shAdapt, 0.f, 1.f},
+    {"sh_contrast", 'f', &g_cfg.shContrast, 0.6f, 1.8f}, {"sh_sat", 'f', &g_cfg.shSat, 0.f, 2.f}, {"sh_warm", 'f', &g_cfg.shWarm, -1.f, 1.f}, {"sh_vignette", 'f', &g_cfg.shVignette, 0.f, 1.f}, {"sh_grain", 'f', &g_cfg.shGrain, 0.f, 1.f}, {"sh_aberr", 'f', &g_cfg.shAberr, 0.f, 1.f}, {"sh_tape", 'f', &g_cfg.shTape, 0.f, 1.f},
     // PvP
     {"pvp_mode", 'i', &g_cfg.pvpMode, 0, 6},
     {"home_quick", 'b', &g_cfg.homeQuick}, {"home_tabs", 'b', &g_cfg.homeTabs}, {"home_info", 'b', &g_cfg.homeInfo}, {"home_first", 'i', &g_cfg.homeFirst, 0, 1}, {"home_hide", 'i', &g_cfg.homeHide, 0, 511},
@@ -484,7 +491,7 @@ Entry g_entries[] = {
 #define BIND(k, a) {"bind_" k, 'i', &g_cfg.binds[a], 0, 254}
     BIND("restart", BA_Restart), BIND("pause", BA_Pause), BIND("to_menu", BA_ToMenu), BIND("god", BA_God), BIND("invisible", BA_Invisible),
     BIND("freeze", BA_Freeze), BIND("fly", BA_Fly), BIND("noclip", BA_Noclip), BIND("speed", BA_Speed), BIND("fov", BA_Fov), BIND("time", BA_Time),
-    BIND("full_bright", BA_FullBright), BIND("hitboxes", BA_Hitboxes), BIND("radar", BA_Radar), BIND("hud", BA_Hud), BIND("clean", BA_Clean), BIND("rewind", BA_Rewind), BIND("mark", BA_Mark), BIND("return", BA_Return),
+    BIND("full_bright", BA_FullBright), BIND("shaders", BA_Shaders), BIND("hitboxes", BA_Hitboxes), BIND("radar", BA_Radar), BIND("hud", BA_Hud), BIND("clean", BA_Clean), BIND("rewind", BA_Rewind), BIND("mark", BA_Mark), BIND("return", BA_Return),
     BIND("step_next", BA_StepNext), BIND("step_back", BA_StepBack), BIND("guide", BA_Guide), BIND("moment_save", BA_MomentSave), BIND("moment_load", BA_MomentLoad), BIND("crosshair", BA_Crosshair),
     BIND("navi", BA_Navi), BIND("hide_way", BA_HideWay), BIND("helper", BA_Helper), BIND("foe_ways", BA_FoeWays), BIND("ghost", BA_Ghost), BIND("ghost_start", BA_GhostStart), BIND("widgets", BA_Widgets), BIND("timer", BA_Timer), BIND("native", BA_Native), BIND("net_chat", BA_NetChat), BIND("net_ping", BA_NetPing),
     BIND("slot1", BA_Slot1), BIND("slot2", BA_Slot2), BIND("slot3", BA_Slot3), BIND("slot4", BA_Slot4), BIND("slot5", BA_Slot5), BIND("slot6", BA_Slot6),
@@ -1015,7 +1022,7 @@ static std::string SettingLabel(const std::string& key) {
         {"hud_on", "Информационная панель"}, {"radar_on", "Радар"}, {"accent", "Акцентный цвет"}};
     if (auto it = exact.find(key); it != exact.end()) return it->second;
     static const std::pair<const char*, const char*> prefix[] = {{"cui_", "Интерфейс"}, {"accent_", "Акцент"}, {"menu_", "Меню"}, {"wm_", "Водяной знак"},
-        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"home_", "Главная"}, {"net_", "Друзья"}, {"party_", "Окно пати"}, {"discord_", "Discord"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
+        {"esp_", "Хитбоксы"}, {"toast_", "Уведомления"}, {"hud_", "Инфопанель"}, {"radar_", "Радар"}, {"pvp_", "Режимы"}, {"home_", "Главная"}, {"net_", "Друзья"}, {"party_", "Окно пати"}, {"discord_", "Discord"}, {"rewind_", "Перемотка"}, {"auto_", "Автоматика"}, {"sense_", "Чутьё"}, {"world_", "Карта"}, {"blur_", "Блюр"}, {"sh_", "Шейдеры"}, {"guide_", "Проводник"}, {"route_", "Маршрут"},
         {"moment_", "Моменты"}, {"caught_", "Тренировка"}, {"kit_", "Старт забега"}, {"slot", "Быстрые предметы"}, {"cross_", "Прицел"}, {"keys_", "Клавиши на экране"}, {"speed_", "Скорость на экране"},
         {"nav_", "Навигатор"}, {"foe_", "Планы врагов"}, {"foes_", "Карточки врагов"}, {"hide_", "Укрытия"}, {"esc_", "Побег"}, {"ghost_", "Призрак"}, {"dang_", "Тревога по краям"}, {"cmp_", "Компас"}, {"map_", "Мини-карта"}, {"wd_", "Виджеты"}, {"tm_", "Таймер забега"}};
     // widgets: "w_<which>_<what>", places of the older blocks: "pl_<which>_x"
@@ -1042,6 +1049,9 @@ static std::string SettingLabel(const std::string& key) {
         {"menu_pattern_a", "заметность узора"}, {"menu_outline", "контур окна"}, {"menu_shadow", "тень окна"}, {"menu_text", "цвет текста"}, {"menu_text2", "цвет пояснений"},
         {"menu_card", "цвет карточек"}, {"menu_card_a", "непрозрачность карточек"}, {"menu_card_radius", "скругление карточек"}, {"menu_card_border", "рамка карточек"},
         {"menu_switch", "вид переключателей"}, {"menu_slider", "вид ползунков"}, {"accent_rainbow", "радуга"}, {"accent_rainbow_speed", "скорость радуги"},
+        {"sh_on", "включены"}, {"sh_quality", "качество"}, {"sh_sun", "солнце с тенями"}, {"sh_sun_power", "яркость солнца"}, {"sh_sun_turn", "сторона солнца"}, {"sh_sun_high", "высота солнца"}, {"sh_sun_dark", "плотность теней"}, {"sh_sun_col", "цвет солнца"}, {"sh_rays", "лучи"},
+        {"sh_ao", "тени в углах"}, {"sh_ao_r", "размер теней в углах"}, {"sh_bounce", "отражённый свет"}, {"sh_haze", "дымка"}, {"sh_haze_floor", "туман у пола"}, {"sh_haze_col", "цвет дымки"}, {"sh_wet", "мокрый пол"}, {"sh_bloom", "свечение"}, {"sh_bloom_from", "порог свечения"}, {"sh_motion", "размытие в движении"},
+        {"sh_sharp", "чёткость"}, {"sh_relief", "рельеф"}, {"sh_tone", "обработка цвета"}, {"sh_exposure", "яркость"}, {"sh_adapt", "привыкание к темноте"}, {"sh_contrast", "контраст"}, {"sh_sat", "насыщенность"}, {"sh_warm", "теплота"}, {"sh_vignette", "тёмные края"}, {"sh_grain", "зерно"}, {"sh_aberr", "цветные края"}, {"sh_tape", "видеокассета"},
         {"blur_on", "включён"}, {"blur_power", "сила"}, {"blur_tint", "плотность стекла"}, {"blur_sat", "насыщенность"}, {"blur_menu", "окно ZenClient"}, {"blur_cui", "меню игры"},
         {"blur_toast", "уведомления"}, {"blur_hud", "водяной знак, панель и радар"}, {"blur_back", "игра за меню"},
         {"menu_decor", "украшение"}, {"menu_decor_k", "сколько украшений"}, {"world_log", "вести карту и журнал"}, {"rewind_speed", "скорость"}, {"rewind_foes", "вместе с врагами"}, {"auto_on", "включена"}, {"auto_rules", "правила"}, {"auto_slow", "замедление"}, {"sense_on", "включено"}, {"sense_dist", "дальность"}, {"pvp_mode", "выбранный режим"}, {"home_quick", "быстрые функции"}, {"home_tabs", "разделы"}, {"home_info", "что сейчас выбрано"}, {"home_first", "что выше"}, {"home_hide", "скрытые функции"}, 

@@ -8,6 +8,7 @@
 #include "net.hpp"
 #include "discord.hpp"
 #include "blur.hpp"
+#include "shaders.hpp"
 #include "picture.hpp"
 #include "logo.hpp"
 #include "imgui.h"
@@ -180,7 +181,7 @@ void TextWrapped(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 c, const char* t, fl
 float WrappedHeight(ImFont* f, const char* t, float w) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, w, t).y; }
 
 // ------------------------------------------------------------------ icons (vector)
-enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM, IC_NAVI, IC_EXIT, IC_GHOST, IC_HUD, IC_HIDE, IC_PLAY, IC_STAR, IC_HEART, IC_POWER, IC_CART, IC_PEOPLE };
+enum Icon { IC_EYE, IC_USER, IC_COIN, IC_LAYOUT, IC_PALETTE, IC_GEAR, IC_CHECK, IC_INFO, IC_WARN, IC_ARROW, IC_FOLDER, IC_BELL, IC_CROSS, IC_KEYS, IC_TARGET, IC_BOX, IC_HOME, IC_MAP, IC_CLOCK, IC_BOLT, IC_CHART, IC_BADGE, IC_FIND, IC_ROUTE, IC_FLAG, IC_AIM, IC_NAVI, IC_EXIT, IC_GHOST, IC_HUD, IC_HIDE, IC_PLAY, IC_STAR, IC_HEART, IC_POWER, IC_CART, IC_PEOPLE, IC_SUN };
 void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     float th = 1.6f * S;
     switch (ic) {
@@ -292,6 +293,10 @@ void DrawIcon(ImDrawList* dl, Icon ic, ImVec2 c, float r, ImU32 col) {
     case IC_NAVI:
         dl->PathLineTo(ImVec2(c.x + r * 0.85f, c.y - r * 0.9f)); dl->PathLineTo(ImVec2(c.x + r * 0.1f, c.y + r * 0.95f)); dl->PathLineTo(ImVec2(c.x - r * 0.08f, c.y + r * 0.08f)); dl->PathLineTo(ImVec2(c.x - r * 0.95f, c.y - r * 0.1f));
         dl->PathStroke(col, ImDrawFlags_Closed, th);
+        break;
+    case IC_SUN:
+        dl->AddCircle(c, r * 0.42f, col, 20, th);
+        for (int i = 0; i < 8; ++i) { const float a = i * IM_PI / 4, x = std::cos(a), y = std::sin(a); dl->AddLine(ImVec2(c.x + x * r * 0.68f, c.y + y * r * 0.68f), ImVec2(c.x + x * r, c.y + y * r), col, th); }
         break;
     case IC_PEOPLE:            // two of them
         for (int i = 1; i >= 0; --i) {
@@ -924,14 +929,15 @@ const TabDef kTabs[] = {
     {"Призрак", "Ваш прошлый забег идёт рядом с вами", IC_GHOST},
     {"Студия HUD", "Компас, мини-карта и другие виджеты в любом месте экрана", IC_HUD},
     {"Друзья", "Игра вдвоём и больше: комната, приглашения, чат", IC_PEOPLE},
+    {"Шейдеры", "Солнце с тенями, дымка, свечение и киноцвет", IC_SUN},
 };
-const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16, kTabFind = kTabFindId, kTabRoute = kTabRouteId, kTabTrain = 19, kTabOver = 20, kTabNavi = kTabNaviId, kTabEscape = kTabEscapeId, kTabGhost = kTabGhostId, kTabHud = kTabHudId, kTabNet = kTabNetId;
+const int kTabCount = (int)(sizeof kTabs / sizeof *kTabs), kTabTheme = 4, kTabHome = 11, kTabMap = world::kWorldTab, kTabTime = 13, kTabAuto = 14, kTabStats = 15, kTabWm = 16, kTabFind = kTabFindId, kTabRoute = kTabRouteId, kTabTrain = 19, kTabOver = 20, kTabNavi = kTabNaviId, kTabEscape = kTabEscapeId, kTabGhost = kTabGhostId, kTabHud = kTabHudId, kTabNet = kTabNetId, kTabShaders = kTabShadersId;
 const char* TabTitle(int i) { return kTabs[std::clamp(i, 0, kTabCount - 1)].name; }
 int TabTotal() { return kTabCount; }
 // The groups of the first row. A tab can be moved to another one.
 const int kGroupCount = 5;
 const struct { const char* name; Icon icon; } kGroups[kGroupCount] = {{"Главная", IC_HOME}, {"Игра", IC_TARGET}, {"Прохождение", IC_ROUTE}, {"Экран", IC_EYE}, {"Настройки", IC_GEAR}};
-const int kTabGroup[kTabCount] = {3, 1, 1, 4, 4, 4, 4, 3, 4, 1, 1, 0, 2, 2, 1, 2, 3, 2, 2, 2, 3, 2, 2, 2, 3, 0};
+const int kTabGroup[kTabCount] = {3, 1, 1, 4, 4, 4, 4, 3, 4, 1, 1, 0, 2, 2, 1, 2, 3, 2, 2, 2, 3, 2, 2, 2, 3, 0, 3};
 int GroupOf(int tab) {
     static std::string was = "?";
     static int g[kTabCount];
@@ -1208,6 +1214,7 @@ void TabClient() {
 #include "ui_net.inl"
 #include "ui_party.inl"
 #include "ui_discord.inl"
+#include "ui_shaders.inl"
 #include "ui_home.inl"
 
 void DrawTab(int i) {
@@ -1238,6 +1245,7 @@ void DrawTab(int i) {
     case kTabGhost: TabGhost(); break;
     case kTabHud: TabHud(); break;
     case kTabNet: TabNet(); break;
+    case kTabShaders: TabShaders(); break;
     }
 }
 

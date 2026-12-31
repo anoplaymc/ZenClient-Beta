@@ -262,6 +262,11 @@ int main(int argc, char** argv) {
         for (int i = 0; i < BA_Count; ++i) { CHECK(kBinds[i].key && kBinds[i].name && (kBinds[i].flag != nullptr) == ((i >= BA_God && i < BA_Rewind) || i == BA_Guide || i == BA_Crosshair || i == BA_Navi || i == BA_Helper || i == BA_FoeWays || i == BA_Ghost)); CHECK(ConfigSetByName(kBinds[i].key, std::to_string(VK_F1 + i))); CHECK(g_cfg.binds[i] == VK_F1 + i); }
         ConfigSave(); std::fill(std::begin(g_cfg.binds), std::end(g_cfg.binds), 0); ConfigLoad();
         for (int i = 0; i < BA_Count; ++i) CHECK(g_cfg.binds[i] == VK_F1 + i);
+    // shaders: kept in the file and in the exchange text, limits hold, "compare" is never kept; the last tab can stay hidden
+    { const Config was = g_cfg; g_cfg.shSunTurn = 123.f; g_cfg.shSunCol[1] = 0.25f; g_cfg.shOn = false; g_cfg.shSplit = true; g_cfg.shTone = 2; g_cfg.shQuality = 9; g_cfg.shAo = 77.f; g_cfg.shWarm = -0.5f; g_cfg.menuHide = 1 << 26 | 5;
+      ConfigSave(); g_cfg = Config(); ConfigLoad();
+      CHECK(g_cfg.shSunTurn == 123.f && g_cfg.shSunCol[1] == 0.25f && !g_cfg.shOn && !g_cfg.shSplit && g_cfg.shTone == 2 && g_cfg.shQuality == 2 && g_cfg.shAo == 2.f && g_cfg.shWarm == -0.5f && g_cfg.menuHide == (1 << 26 | 5));
+      g_cfg = was; ConfigSave(); }
         std::string js = ConfigToJson("");
         CHECK(js.find("bind_") == std::string::npos && ConfigFromJson(js, nullptr, &err) && g_cfg.binds[0] == VK_F1);
         ThemeApplyBuiltin(1); CHECK(ThemeUndo() && g_cfg.binds[0] == VK_F1);

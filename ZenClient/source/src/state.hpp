@@ -16,7 +16,7 @@ enum ToastCat { TC_General = 0, TC_Configs, TC_Themes, TC_Game, TC_Count };
 // Actions that can be bound to a key; kBinds (state.cpp) describes them in the same order.
 enum BindAct { BA_Restart = 0, BA_Pause, BA_ToMenu,             // actions of the game's pause menu
                BA_God, BA_Invisible, BA_Freeze, BA_Fly, BA_Noclip, BA_Speed, BA_Fov, BA_Time,
-               BA_FullBright, BA_Hitboxes, BA_Radar, BA_Hud, BA_Clean,
+               BA_FullBright, BA_Shaders, BA_Hitboxes, BA_Radar, BA_Hud, BA_Clean,
                BA_Rewind, BA_Mark, BA_Return,
                BA_StepNext, BA_StepBack, BA_Guide, BA_MomentSave, BA_MomentLoad, BA_Crosshair,
                BA_Navi, BA_HideWay, BA_Helper, BA_FoeWays, BA_Ghost, BA_GhostStart, BA_Widgets, BA_Timer, BA_Native,
@@ -175,6 +175,13 @@ struct Config {
     float blurSat = 1.15f;         // saturation of the blurred picture
     bool blurMenu = true, blurCui = true, blurToast = true, blurHud = false;
     bool blurBack = false;         // the whole game behind the open menu
+    // ---- shaders (shaders.hpp); the defaults are the first of the ready looks
+    bool shOn = true, shSplit = false; int shQuality = 1;      // split: with and without them side by side, not saved
+    bool shSun = true; float shSunPower = 1.35f, shSunTurn = 215.f, shSunHigh = 27.f, shSunDark = 0.95f, shSunCol[3] = {1.f, 0.80f, 0.55f}, shRays = 0.50f;
+    float shAo = 1.f, shAoR = 0.7f, shBounce = 0.7f, shHaze = 0.40f, shHazeFloor = 0.45f, shHazeCol[3] = {0.95f, 0.86f, 0.74f}, shWet = 0.f;
+    float shBloom = 0.55f, shBloomFrom = 0.65f, shMotion = 0.65f, shSharp = 0.45f, shRelief = 0.45f;
+    int shTone = 1; float shExposure = 1.25f, shAdapt = 0.35f, shContrast = 1.12f, shSat = 0.82f, shWarm = 0.35f;      // tone: 0 as in the game, 1 film, 2 soft
+    float shVignette = 0.35f, shGrain = 0.10f, shAberr = 0.10f, shTape = 0.f;
     // ---- game modes
     int pvpMode = 0;               // GameModeId (modes.hpp) chosen in the mode tab, the short ones only
     int pvpBestWave = 0, pvpBestKills = 0;      // records

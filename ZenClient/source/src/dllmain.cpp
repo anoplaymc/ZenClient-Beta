@@ -11,6 +11,7 @@
 #include "log.hpp"
 #include "version.hpp"
 #include "discord.hpp"
+#include "shaders.hpp"
 
 static HMODULE g_self = nullptr;
 
@@ -31,6 +32,8 @@ static DWORD WINAPI InitThread(LPVOID) {
     zlog::Init(g_baseDir + "zen.log");
     LOG("ZenClient " ZEN_VERSION " starting, base=%s", g_baseDir.c_str());
     ConfigLoad();
+    shd::Prepare(g_baseDir);
+    if (shd::Crashed()) { g_cfg.shOn = false; ConfigSave(); }
     {
         std::string id; char b[2048];
         if (FILE* f = _wfopen(std::filesystem::u8path(g_baseDir + "discord.txt").c_str(), L"rb")) { id = discord::IdIn(std::string(b, fread(b, 1, sizeof b, f))); fclose(f); }
