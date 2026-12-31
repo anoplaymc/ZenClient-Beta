@@ -636,7 +636,7 @@ void Shutdown() {
 namespace {
 struct Item { float Config::*f; float v[8]; };
 //                                        video  film   horror mist   noir   tape   bright light
-const char* const kNames[] = {"Как на видео", "Кино", "Хоррор", "Туман", "Нуар", "Старая плёнка", "Сочный", "Лёгкий"};
+const char* const kNames[] = {"Максимальная красота", "Кино", "Хоррор", "Туман", "Нуар", "Старая плёнка", "Сочный", "Лёгкий"};
 const Item kLook[] = {
     {&Config::shSunPower,  {1.35f, 1.1f,  0.35f, 0.7f,  1.2f,  0.9f,  1.3f,  1.1f}},
     {&Config::shSunHigh,   {27.f,  34.f,  16.f,  30.f,  24.f,  32.f,  42.f,  34.f}},

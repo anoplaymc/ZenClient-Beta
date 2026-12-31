@@ -23,7 +23,7 @@ foreach ($f in $files) {
     if (-not $latin.GetString([IO.File]::ReadAllBytes($p)).Contains($f[1])) { throw "$p is not version $version. Rebuild it first (build.ps1)." }
 }
 if (Test-Path -LiteralPath $Out) {
-    if (-not (Test-Path -LiteralPath (Join-Path $Out 'update.json'))) { throw "$Out exists and was not made by this script" }
+    if ((Get-ChildItem -LiteralPath $Out -Force | Select-Object -First 1) -and -not (Test-Path -LiteralPath (Join-Path $Out 'update.json'))) { throw "$Out exists and was not made by this script" }
     Remove-Item -LiteralPath $Out -Recurse -Force
 }
 

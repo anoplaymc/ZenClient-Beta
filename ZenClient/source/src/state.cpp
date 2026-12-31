@@ -381,8 +381,8 @@ Entry g_entries[] = {
     {"blur_toast", 'b', &g_cfg.blurToast},
     {"blur_hud", 'b', &g_cfg.blurHud},
     {"blur_back", 'b', &g_cfg.blurBack},
-    // shaders
-    {"sh_on", 'b', &g_cfg.shOn}, {"sh_quality", 'i', &g_cfg.shQuality, 0, 2}, {"sh_sun", 'b', &g_cfg.shSun}, {"sh_sun_power", 'f', &g_cfg.shSunPower, 0.f, 3.f}, {"sh_sun_turn", 'f', &g_cfg.shSunTurn, 0.f, 360.f}, {"sh_sun_high", 'f', &g_cfg.shSunHigh, 5.f, 85.f},
+    // shaders ("sh_on" of 3.2.3 was written there by itself, so it is not read any more: they are off until the player wants them)
+    {"sh_use", 'b', &g_cfg.shOn}, {"sh_quality", 'i', &g_cfg.shQuality, 0, 2}, {"sh_sun", 'b', &g_cfg.shSun}, {"sh_sun_power", 'f', &g_cfg.shSunPower, 0.f, 3.f}, {"sh_sun_turn", 'f', &g_cfg.shSunTurn, 0.f, 360.f}, {"sh_sun_high", 'f', &g_cfg.shSunHigh, 5.f, 85.f},
     {"sh_sun_dark", 'f', &g_cfg.shSunDark, 0.f, 1.f}, COL3("sh_sun_col", g_cfg.shSunCol), {"sh_rays", 'f', &g_cfg.shRays, 0.f, 1.5f}, {"sh_ao", 'f', &g_cfg.shAo, 0.f, 2.f}, {"sh_ao_r", 'f', &g_cfg.shAoR, 0.1f, 2.f}, {"sh_bounce", 'f', &g_cfg.shBounce, 0.f, 2.f},
     {"sh_haze", 'f', &g_cfg.shHaze, 0.f, 2.f}, {"sh_haze_floor", 'f', &g_cfg.shHazeFloor, 0.f, 2.f}, COL3("sh_haze_col", g_cfg.shHazeCol), {"sh_wet", 'f', &g_cfg.shWet, 0.f, 1.f}, {"sh_bloom", 'f', &g_cfg.shBloom, 0.f, 2.f}, {"sh_bloom_from", 'f', &g_cfg.shBloomFrom, 0.2f, 1.5f},
     {"sh_motion", 'f', &g_cfg.shMotion, 0.f, 1.5f}, {"sh_sharp", 'f', &g_cfg.shSharp, 0.f, 1.f}, {"sh_relief", 'f', &g_cfg.shRelief, 0.f, 1.f}, {"sh_tone", 'i', &g_cfg.shTone, 0, 2}, {"sh_exposure", 'f', &g_cfg.shExposure, 0.3f, 2.f}, {"sh_adapt", 'f', &g_cfg.shAdapt, 0.f, 1.f},
@@ -1049,7 +1049,7 @@ static std::string SettingLabel(const std::string& key) {
         {"menu_pattern_a", "заметность узора"}, {"menu_outline", "контур окна"}, {"menu_shadow", "тень окна"}, {"menu_text", "цвет текста"}, {"menu_text2", "цвет пояснений"},
         {"menu_card", "цвет карточек"}, {"menu_card_a", "непрозрачность карточек"}, {"menu_card_radius", "скругление карточек"}, {"menu_card_border", "рамка карточек"},
         {"menu_switch", "вид переключателей"}, {"menu_slider", "вид ползунков"}, {"accent_rainbow", "радуга"}, {"accent_rainbow_speed", "скорость радуги"},
-        {"sh_on", "включены"}, {"sh_quality", "качество"}, {"sh_sun", "солнце с тенями"}, {"sh_sun_power", "яркость солнца"}, {"sh_sun_turn", "сторона солнца"}, {"sh_sun_high", "высота солнца"}, {"sh_sun_dark", "плотность теней"}, {"sh_sun_col", "цвет солнца"}, {"sh_rays", "лучи"},
+        {"sh_use", "включены"}, {"sh_quality", "качество"}, {"sh_sun", "солнце с тенями"}, {"sh_sun_power", "яркость солнца"}, {"sh_sun_turn", "сторона солнца"}, {"sh_sun_high", "высота солнца"}, {"sh_sun_dark", "плотность теней"}, {"sh_sun_col", "цвет солнца"}, {"sh_rays", "лучи"},
         {"sh_ao", "тени в углах"}, {"sh_ao_r", "размер теней в углах"}, {"sh_bounce", "отражённый свет"}, {"sh_haze", "дымка"}, {"sh_haze_floor", "туман у пола"}, {"sh_haze_col", "цвет дымки"}, {"sh_wet", "мокрый пол"}, {"sh_bloom", "свечение"}, {"sh_bloom_from", "порог свечения"}, {"sh_motion", "размытие в движении"},
         {"sh_sharp", "чёткость"}, {"sh_relief", "рельеф"}, {"sh_tone", "обработка цвета"}, {"sh_exposure", "яркость"}, {"sh_adapt", "привыкание к темноте"}, {"sh_contrast", "контраст"}, {"sh_sat", "насыщенность"}, {"sh_warm", "теплота"}, {"sh_vignette", "тёмные края"}, {"sh_grain", "зерно"}, {"sh_aberr", "цветные края"}, {"sh_tape", "видеокассета"},
         {"blur_on", "включён"}, {"blur_power", "сила"}, {"blur_tint", "плотность стекла"}, {"blur_sat", "насыщенность"}, {"blur_menu", "окно ZenClient"}, {"blur_cui", "меню игры"},

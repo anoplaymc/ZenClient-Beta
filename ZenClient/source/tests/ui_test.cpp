@@ -761,7 +761,7 @@ static void Clicks() {
         { std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.pvp.on = true; g_snap.pvp.mode = GM_Waves; } g_cfg.discordText = "Привет"; g_cfg.discordTime = 2; Frame(60); CHECK(g_dcLook.details == "Режим «Волны»" && g_dcLook.state == "Привет · в пати: 4 из 4" && g_dcLook.since == g_dcFrom && g_dcFrom >= g_dcBorn);
         { std::lock_guard<std::mutex> lk(g_snap.mtx); g_snap.pvp = PvpSnap(); } UiSetMenuOpen(true); Tab(5); for (const char* r : {"dcda", "dcwh", "dcpa", "dcbt"}) Row(r); Seg("dcti", 0); Frame(60); CHECK(g_dcLook.details.empty() && g_dcLook.state == "Привет" && g_dcLook.label.empty() && !g_dcLook.since); Row("dcon"); Frame(60); CHECK(!g_dcLook.on && !g_cfg.discordOn); Fresh(); }
       // ---- shaders
-      { Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(kTabShaders); CHECK(GroupOf(kTabShaders) == 3 && shd::PresetIs(g_cfg) == 0);
+      { Fresh(); FakeMenu(); UiSetMenuOpen(true); Tab(kTabShaders); CHECK(!g_cfg.shOn); Row("shon"); CHECK(g_cfg.shOn); Frame(5); CHECK(GroupOf(kTabShaders) == 3 && shd::PresetIs(g_cfg) == 0);
         for (int i = shd::Presets() - 1; i >= 0; --i) { Btn(("shp" + std::to_string(i)).c_str()); CHECK(shd::PresetIs(g_cfg) == i); }
         Seg("shq", 2); CHECK(g_cfg.shQuality == 2); Row("shsp"); CHECK(g_cfg.shSplit); Row("shsp"); CHECK(!g_cfg.shSplit);
         Seg("shsub", 1); CHECK(g_shSub == 1); Row("shsu"); CHECK(!g_cfg.shSun && shd::PresetIs(g_cfg) == -1); Row("shsu"); CHECK(shd::PresetIs(g_cfg) == 0);
@@ -1248,7 +1248,7 @@ static void Perf() {
 #ifndef ZEN_BASE
 static void ShotsNet(const std::string& dir) {
     std::vector<Image> v; auto shot = [&](int n) { Image i; Frame(n, &i); v.push_back(std::move(i)); };
-    Fresh(); FakeGame(); g_cfg.animations = false; g_cfg.menuH = 900; UiSetMenuOpen(true); g_cfg.tab = kTabShaders;
+    Fresh(); FakeGame(); g_cfg.animations = false; g_cfg.menuH = 900; g_cfg.shOn = true; UiSetMenuOpen(true); g_cfg.tab = kTabShaders;
     for (int i = 0; i < 4; ++i) { g_shSub = i; g_cfg.fullBright = i == 0; shot(40); } g_shSub = 0; SavePng(Grid(v, 2), dir + "\\shaders.png"); v.clear(); UiSetMenuOpen(false); Fresh();
     // the tab: no Steam, no room, a room, a run; the chat, the look, the rules
     for (int k = 0; k < 8; ++k) {

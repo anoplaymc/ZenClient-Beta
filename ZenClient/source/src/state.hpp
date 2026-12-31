@@ -176,7 +176,7 @@ struct Config {
     bool blurMenu = true, blurCui = true, blurToast = true, blurHud = false;
     bool blurBack = false;         // the whole game behind the open menu
     // ---- shaders (shaders.hpp); the defaults are the first of the ready looks
-    bool shOn = true, shSplit = false; int shQuality = 1;      // split: with and without them side by side, not saved
+    bool shOn = false, shSplit = false; int shQuality = 1;      // split: with and without them side by side, not saved
     bool shSun = true; float shSunPower = 1.35f, shSunTurn = 215.f, shSunHigh = 27.f, shSunDark = 0.95f, shSunCol[3] = {1.f, 0.80f, 0.55f}, shRays = 0.50f;
     float shAo = 1.f, shAoR = 0.7f, shBounce = 0.7f, shHaze = 0.40f, shHazeFloor = 0.45f, shHazeCol[3] = {0.95f, 0.86f, 0.74f}, shWet = 0.f;
     float shBloom = 0.55f, shBloomFrom = 0.65f, shMotion = 0.65f, shSharp = 0.45f, shRelief = 0.45f;
